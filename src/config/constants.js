@@ -1,5 +1,5 @@
 /**
- * Core Domain Constants — Strictly Warm Editorial Palette (Zero Blue Accents)
+ * Core Domain Constants — Warm Editorial Palette (Zero Blue Accents)
  */
 
 export const CURRENCIES = [
@@ -71,7 +71,7 @@ export const CATEGORY_ICONS = [
 
 /**
  * Default categories seeded for every new user.
- * Explicitly separates `Food` and `Home Misc` per project brief.
+ * Explicitly separates `Food` and `Home Misc`.
  */
 export const DEFAULT_CATEGORIES = [
   {
@@ -166,43 +166,122 @@ export const VISA_TYPES = [
   'Student / Dependant',
 ];
 
-export const ALLOCATION_FRAMEWORKS = [
+/**
+ * Categorized Goal Types (for Short-Term & Long-Term Goals)
+ */
+export const GOAL_CATEGORIES = [
   {
-    id: 'baby-steps',
-    name: "Dave Ramsey's Baby Steps / Zero-Based",
-    tagline: 'Every dollar assigned a job — emergency fortress first, then 15%+ wealth building.',
-    highlights: [
-      'Builds 3–6 months of core needs in cash before aggressive investing',
-      'Targets 15% gross income toward long-term retirement & wealth',
-      'Zero-based budgeting ensures zero unallocated idle drift',
-    ],
+    id: 'must-have',
+    label: 'Must-Have / Need',
+    shortLabel: 'Must-Have',
+    badgeClass: 'badge-emerald',
+    color: '#1D6B52',
+    tip: 'Non-negotiable safety or essential goals like an emergency fund, visa renewal, medical buffer, or relocation costs.',
   },
   {
-    id: '50-30-20',
-    name: '50 / 30 / 20 Expat Balanced',
-    tagline: 'Balanced split across Essentials (50%), Guilt-Free Living (30%), and Future Wealth (20%+).',
-    highlights: [
-      'Benchmarks core needs & remittance against net take-home',
-      'Preserves generous guilt-free spending without sacrificing savings',
-      'Automatically funnels surplus above 20% into short & long-term goals',
-    ],
+    id: 'milestone',
+    label: 'Life Milestone',
+    shortLabel: 'Milestone',
+    badgeClass: 'badge-amber',
+    color: '#C27D24',
+    tip: 'Major personal or family milestones like marriage/wedding, home downpayment, education, or supporting parents.',
   },
   {
-    id: 'aggressive',
-    name: 'Aggressive Expat Saver',
-    tagline: 'High-velocity savings & investing (35%–50%+ savings rate) for rapid independence.',
-    highlights: [
-      'Caps guilt-free fun spending at 10% of post-essential surplus',
-      'Accelerates emergency fund completion and global index investing',
-      'Ideal for high-earning expat stints with defined multi-year wealth targets',
-    ],
+    id: 'wealth',
+    label: 'Wealth & Freedom',
+    shortLabel: 'Wealth',
+    badgeClass: 'badge-neutral',
+    color: '#5F774B',
+    tip: 'Long-term compounding assets like global index funds, retirement/FIRE corpus, or starting a business.',
+  },
+  {
+    id: 'want',
+    label: 'Want / Lifestyle',
+    shortLabel: 'Want',
+    badgeClass: 'badge-terracotta',
+    color: '#C25438',
+    tip: 'Joyful optional goals like a holiday trip, laptop upgrade, car, or hobby gear—funded guilt-free once needs are covered.',
   },
 ];
 
-export const LONG_TERM_GOAL_OPTIONS = [
-  { id: 'index-funds', label: 'Global Index Funds / ETFs', description: 'Diversified low-cost equity portfolio' },
-  { id: 'property', label: 'Property Downpayment', description: 'Home purchase at home or abroad' },
-  { id: 'retirement', label: 'Early Retirement / FIRE', description: 'Financial independence corpus' },
-  { id: 'business', label: 'Business / Venture Reserve', description: 'Capital for future venture or side business' },
-  { id: 'education', label: 'Family & Education Trust', description: 'Long-horizon family milestones' },
+export const GOAL_PRESETS = [
+  { name: 'Emergency Fund (6 Months)', horizon: 'short', category: 'must-have', targetAmount: 18000, months: 12 },
+  { name: 'Marriage / Wedding Fund', horizon: 'long', category: 'milestone', targetAmount: 30000, months: 30 },
+  { name: 'Home / Property Downpayment', horizon: 'long', category: 'milestone', targetAmount: 60000, months: 48 },
+  { name: 'Visa / Relocation Buffer', horizon: 'short', category: 'must-have', targetAmount: 3000, months: 6 },
+  { name: 'Global Index Funds (ETFs)', horizon: 'long', category: 'wealth', targetAmount: 50000, months: 48 },
+  { name: 'Flight Home / Vacation', horizon: 'short', category: 'want', targetAmount: 2500, months: 8 },
+  { name: 'New Laptop / Phone', horizon: 'short', category: 'want', targetAmount: 2200, months: 6 },
+  { name: 'Parents & Family Trust', horizon: 'long', category: 'milestone', targetAmount: 20000, months: 36 },
+];
+
+export const BANK_ACCOUNT_TYPES = [
+  { id: 'checking', label: 'Daily Bank / Checking', liquid: true, color: '#1D6B52', tip: 'Day-to-day salary account used for rent, bills, and card payments.' },
+  { id: 'savings', label: 'High-Yield / Emergency Savings', liquid: true, color: '#C27D24', tip: 'Liquid cash reserve earning interest for emergencies and short-term goals.' },
+  { id: 'investment', label: 'Investments / Brokerage', liquid: false, color: '#5F774B', tip: 'ETFs, stocks, bonds, or robo-advisors growing long-term wealth.' },
+  { id: 'locked', label: 'Locked PF / CPF / Pension', liquid: false, color: '#7D7367', tip: 'Employer-matched retirement or statutory fund locked for the long term.' },
+];
+
+/**
+ * Proven Money Management Frameworks + Custom Strategy Builder
+ * Every preset also carries default surplus-split weights so users can click
+ * "Tweak Sliders" to adjust any framework to fit their life!
+ */
+export const ALLOCATION_FRAMEWORKS = [
+  {
+    id: 'baby-steps',
+    name: "Dave Ramsey's Baby Steps",
+    badge: 'Safety First',
+    tagline: 'Zero-based plan: build a rock-solid emergency fund first, then invest 15%+ consistently.',
+    beginnerTip: 'Great if you are new to budgeting or still building your emergency savings. Every dollar gets a clear job.',
+    defaultWeights: { shortTermPct: 55, longTermPct: 30, funPct: 15, prioritizeEmergency: true },
+  },
+  {
+    id: '50-30-20',
+    name: '50 / 30 / 20 Balanced Rule',
+    badge: 'Most Popular',
+    tagline: 'Elizabeth Warren’s classic rule: ~50% Needs, ~30% Guilt-Free Wants, ~20% Savings & Investing.',
+    beginnerTip: 'Simple and forgiving—keeps plenty of room for dining out and lifestyle while saving 20% automatically.',
+    defaultWeights: { shortTermPct: 25, longTermPct: 35, funPct: 40, prioritizeEmergency: false },
+  },
+  {
+    id: 'pay-yourself-first',
+    name: 'Pay Yourself First (80 / 20)',
+    badge: 'Low Effort',
+    tagline: 'Auto-transfer savings & investing on payday first, then spend the rest freely without guilt.',
+    beginnerTip: 'Best if you hate tracking every coffee: lock in your savings rate upfront and relax about the rest.',
+    defaultWeights: { shortTermPct: 30, longTermPct: 40, funPct: 30, prioritizeEmergency: false },
+  },
+  {
+    id: 'conscious-spending',
+    name: 'Conscious Spending Plan',
+    badge: 'Ramit Sethi',
+    tagline: 'Cover fixed costs, invest 10%+, save for big goals (5–10%), and enjoy generous guilt-free spending.',
+    beginnerTip: 'Encourages spending joyfully on things you truly love (travel, food) while cutting things you do not care about.',
+    defaultWeights: { shortTermPct: 25, longTermPct: 30, funPct: 45, prioritizeEmergency: false },
+  },
+  {
+    id: 'six-jars',
+    name: '6-Jar Wealth Method',
+    badge: 'T. Harv Eker',
+    tagline: 'Structured jars balancing Necessities, Investing, Goal Savings, Play/Fun, and Giving/Remittance.',
+    beginnerTip: 'Ideal if you like clear mental buckets so Play money never steals from Long-Term Freedom or Giving.',
+    defaultWeights: { shortTermPct: 35, longTermPct: 35, funPct: 30, prioritizeEmergency: false },
+  },
+  {
+    id: 'aggressive',
+    name: 'Aggressive Expat Saver (FIRE)',
+    badge: 'Max Growth',
+    tagline: 'Caps lifestyle fun at ~10% of surplus to accelerate investing and early financial independence.',
+    beginnerTip: 'Popular with expats on high-saving years who want to reach property, marriage, or independence goals fast.',
+    defaultWeights: { shortTermPct: 30, longTermPct: 60, funPct: 10, prioritizeEmergency: true },
+  },
+  {
+    id: 'custom',
+    name: 'Custom Strategy (Your Rules)',
+    badge: 'Tailored',
+    tagline: 'Design your own percentage split across Short-Term Goals, Long-Term Investing, and Guilt-Free Fun.',
+    beginnerTip: 'Move the three sliders below to match your exact life stage—or start from any strategy and tweak it.',
+    defaultWeights: { shortTermPct: 35, longTermPct: 40, funPct: 25, prioritizeEmergency: true },
+  },
 ];

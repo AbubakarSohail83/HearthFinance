@@ -1253,6 +1253,194 @@
 }
 
 /* =============================================================================
+   2-Tab Dashboard, Bandwidth Cards, Banks & Goals, and 5-Step Funnel
+   ============================================================================= */
+
+.dash-tab-bar {
+  display: inline-flex;
+  padding: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  gap: 4px;
+  margin-bottom: 22px;
+  box-shadow: var(--shadow-xs);
+}
+
+.dash-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.dash-tab-btn:hover {
+  color: var(--ink-primary);
+}
+
+.dash-tab-btn.active {
+  background: var(--accent);
+  color: var(--ink-inverse);
+}
+
+.salary-pulse-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.pulse-stat-card {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pulse-big {
+  font-family: var(--font-serif);
+  font-size: clamp(1.75rem, 2.5vw, 2.25rem);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+
+.bank-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 26px;
+}
+
+.bank-card {
+  padding: 18px 20px;
+  border-top: 3px solid var(--accent);
+}
+
+.goals-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.goal-progress-card {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.goal-progress-card.is-achieved {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* 5-Step Guided Money Funnel */
+.funnel-stepper {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.funnel-waterfall {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.funnel-tier {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.funnel-tier-bar {
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  overflow: hidden;
+  margin-top: 7px;
+}
+
+.funnel-tier-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+}
+
+.strategy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.slider-panel {
+  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.preset-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+
+.preset-chip {
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.preset-chip:hover {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+@media (max-width: 1120px) {
+  .salary-pulse-grid,
+  .bank-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .funnel-stepper {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .salary-pulse-grid,
+  .bank-cards-grid,
+  .goals-grid,
+  .strategy-grid,
+  .funnel-stepper {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =============================================================================
    Responsive Breakpoints
    ============================================================================= */
 

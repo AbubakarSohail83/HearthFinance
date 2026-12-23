@@ -1,5 +1,12 @@
 import { PAYMENT_METHODS } from '../../config/constants.js';
-import { escapeHtml, getCurrencyMeta, getTodayIso, validatePositiveAmount } from '../../utils/format.js';
+import {
+  escapeHtml,
+  getCurrencyMeta,
+  getTodayIso,
+  isValidIsoDate,
+  validatePositiveAmount,
+  withSubmitLock,
+} from '../../utils/format.js';
 import { icon } from '../../utils/icons.js';
 import { store } from '../../state/store.js';
 
@@ -10,7 +17,7 @@ export function renderExpenseModal(state) {
   const categories = state.categories.filter((c) => c.type !== 'income');
 
   const amount = editing ? editing.amount : '';
-  const categoryId = editing ? editing.categoryId : categories[0]?.id || 'cat_food';
+  const categoryId = editing ? editing.categoryId : categories[0]?.id || '';
   const date = editing ? editing.date : getTodayIso();
   const paymentMethod = editing ? editing.paymentMethod : PAYMENT_METHODS[0];
   const note = editing ? editing.note || '' : '';
@@ -36,7 +43,7 @@ export function renderExpenseModal(state) {
               <label for="modal-exp-amount">Amount (${escapeHtml(currency)})</label>
               <div class="input-prefix-wrap">
                 <span class="input-prefix">${escapeHtml(curMeta.symbol)}</span>
-                <input class="input num" id="modal-exp-amount" name="amount" type="number" step="0.01" min="0.01" placeholder="0.00" value="${escapeHtml(amount)}" required autofocus />
+                <input class="input num" id="modal-exp-amount" name="amount" type="number" step="0.01" min="0.01" max="1000000000" placeholder="0.00" value="${escapeHtml(amount)}" required autofocus />
               </div>
             </div>
 
@@ -106,30 +113,42 @@ export function bindExpenseModalEvents(root, state) {
       const note = String(fd.get('note') || '').trim();
 
       if (!validatePositiveAmount(amount)) {
-        store.toast('Please enter a valid positive amount.', 'error');
+        store.toast('Please enter an amount between 0.01 and 1,000,000,000.', 'error');
+        return;
+      }
+      if (!isValidIsoDate(date)) {
+        store.toast('Please select a valid date.', 'error');
         return;
       }
 
-      try {
-        if (editing) {
-          await store.editExpense(editing.id, { amount, categoryId, date, paymentMethod, note });
-          store.toast('Expense updated.');
-        } else {
-          await store.addExpense({ amount, categoryId, date, paymentMethod, note });
-          store.toast('Expense logged.');
+      await withSubmitLock(form, async () => {
+        try {
+          if (editing) {
+            await store.editExpense(editing.id, { amount, categoryId, date, paymentMethod, note });
+            store.toast('Expense updated.');
+          } else {
+            await store.addExpense({ amount, categoryId, date, paymentMethod, note });
+            store.toast('Expense logged.');
+          }
+          store.closeModal();
+        } catch (err) {
+          store.toast(err.message || 'Could not save expense.', 'error');
         }
-        store.closeModal();
-      } catch (err) {
-        store.toast(err.message || 'Could not save expense.', 'error');
-      }
+      });
     });
   }
 
   const delBtn = root.querySelector('#modal-exp-delete');
   if (delBtn && editing) {
     delBtn.addEventListener('click', async () => {
-      await store.removeExpense(editing.id);
-      store.closeModal();
+      await withSubmitLock(delBtn, async () => {
+        try {
+          await store.removeExpense(editing.id);
+          store.closeModal();
+        } catch (err) {
+          store.toast(err.message || 'Could not delete expense.', 'error');
+        }
+      });
     });
   }
 }

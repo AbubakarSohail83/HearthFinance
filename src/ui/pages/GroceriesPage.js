@@ -1,6 +1,15 @@
 import { GROCERY_AISLES, PAYMENT_METHODS } from '../../config/constants.js';
-import { clamp, escapeHtml, getCurrencyMeta, getTodayIso, validatePositiveAmount } from '../../utils/format.js';
+import {
+  clamp,
+  escapeHtml,
+  getCurrencyMeta,
+  getTodayIso,
+  isValidIsoDate,
+  validatePositiveAmount,
+  withSubmitLock,
+} from '../../utils/format.js';
 import { icon } from '../../utils/icons.js';
+import { tip } from '../../utils/tooltips.js';
 import { store } from '../../state/store.js';
 
 export function renderGroceriesPage(state) {
@@ -87,6 +96,7 @@ export function renderGroceriesPage(state) {
         <div style="display:flex;align-items:center;gap:10px;">
           <strong class="num" style="font-size:0.95rem;">${checkedCount} of ${totalCount} in basket</strong>
           <span class="secondary num" style="font-size:0.82rem;">(${remainingCount} left to grab)</span>
+          ${tip('Check items off as you shop, then click Log Trip to Food to record your total receipt into your Food budget in one click.')}
         </div>
         <div class="tabs">
           <button type="button" class="tab-btn ${groupByAisle ? 'active' : ''}" data-groc-group="true">By Aisle</button>
@@ -146,10 +156,19 @@ export function bindGroceriesEvents(root, state) {
       const name = String(fd.get('name') || '').trim();
       const quantity = String(fd.get('quantity') || '').trim();
       const aisle = String(fd.get('aisle') || 'Produce');
-      if (!name) return;
-      await store.addGroceryItem({ name, quantity, aisle });
-      requestAnimationFrame(() => {
-        document.getElementById('groc-name')?.focus();
+      if (!name || name.length > 100) {
+        store.toast('Grocery item name must be 1–100 characters.', 'error');
+        return;
+      }
+      await withSubmitLock(form, async () => {
+        try {
+          await store.addGroceryItem({ name, quantity, aisle });
+          requestAnimationFrame(() => {
+            document.getElementById('groc-name')?.focus();
+          });
+        } catch (err) {
+          store.toast(err.message || 'Could not add grocery item.', 'error');
+        }
       });
     });
   }
@@ -157,24 +176,41 @@ export function bindGroceriesEvents(root, state) {
   root.querySelectorAll('[data-groc-toggle]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const item = state.groceries.find((g) => g.id === btn.getAttribute('data-groc-toggle'));
-      if (item) await store.toggleGroceryItem(item);
+      if (!item) return;
+      try {
+        await store.toggleGroceryItem(item);
+      } catch (err) {
+        store.toast(err.message || 'Could not update item.', 'error');
+      }
     });
   });
 
   root.querySelectorAll('[data-groc-delete]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await store.removeGroceryItem(btn.getAttribute('data-groc-delete'));
+      await withSubmitLock(btn, async () => {
+        try {
+          await store.removeGroceryItem(btn.getAttribute('data-groc-delete'));
+        } catch (err) {
+          store.toast(err.message || 'Could not remove item.', 'error');
+        }
+      });
     });
   });
 
   root.querySelectorAll('[data-groc-group]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      store.setState({ groceriesGroupByAisle: btn.getAttribute('data-groc-group') === 'true' });
+      store.setState({ groceriesGroupByAisle: btn.getAttribute('data-groc-group') === 'true' }, 'page');
     });
   });
 
-  root.querySelector('#groc-clear-checked')?.addEventListener('click', async () => {
-    await store.clearCheckedGroceries();
+  root.querySelector('#groc-clear-checked')?.addEventListener('click', async (e) => {
+    await withSubmitLock(e.currentTarget, async () => {
+      try {
+        await store.clearCheckedGroceries();
+      } catch (err) {
+        store.toast(err.message || 'Could not clear checked items.', 'error');
+      }
+    });
   });
 
   root.querySelector('#groc-log-trip')?.addEventListener('click', () => {
@@ -214,7 +250,7 @@ export function renderGroceryLogModal(state) {
               <label for="gl-amount">Total Receipt Cost (${escapeHtml(currency)})</label>
               <div class="input-prefix-wrap">
                 <span class="input-prefix">${escapeHtml(curMeta.symbol)}</span>
-                <input class="input num" id="gl-amount" name="amount" type="number" step="0.01" min="0.01" placeholder="0.00" required autofocus />
+                <input class="input num" id="gl-amount" name="amount" type="number" step="0.01" min="0.01" max="1000000000" placeholder="0.00" required autofocus />
               </div>
             </div>
             <div class="field">
@@ -266,18 +302,29 @@ export function bindGroceryLogEvents(root) {
       e.preventDefault();
       const fd = new FormData(form);
       const amount = Number(fd.get('amount'));
+      const date = String(fd.get('date') || getTodayIso());
       if (!validatePositiveAmount(amount)) {
-        store.toast('Please enter a valid positive receipt total.', 'error');
+        store.toast('Receipt total must be between 0.01 and 1,000,000,000.', 'error');
         return;
       }
-      await store.logGroceryTripToFood({
-        amount,
-        date: String(fd.get('date') || getTodayIso()),
-        paymentMethod: String(fd.get('paymentMethod') || 'Card'),
-        note: String(fd.get('note') || 'Grocery run').trim(),
-        clearChecked: fd.get('clearChecked') === 'on',
+      if (!isValidIsoDate(date)) {
+        store.toast('Please choose a valid trip date.', 'error');
+        return;
+      }
+      await withSubmitLock(form, async () => {
+        try {
+          await store.logGroceryTripToFood({
+            amount,
+            date,
+            paymentMethod: String(fd.get('paymentMethod') || 'Card'),
+            note: String(fd.get('note') || 'Grocery run').trim(),
+            clearChecked: fd.get('clearChecked') === 'on',
+          });
+          store.closeModal();
+        } catch (err) {
+          store.toast(err.message || 'Could not log grocery trip.', 'error');
+        }
       });
-      store.closeModal();
     });
   }
 }

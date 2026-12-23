@@ -156,21 +156,36 @@ export function generateId(prefix = 'id') {
 }
 
 // =============================================================================
-// Input Validation Helpers
+// Input Validation & Safe Form Helpers
 // =============================================================================
 
+export const MAX_MONETARY_AMOUNT = 1_000_000_000;
+
 export function validateEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
+  const s = String(email || '').trim();
+  return s.length >= 3 && s.length <= 160 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 }
 
 export function validatePositiveAmount(value) {
   const num = Number(value);
-  return Number.isFinite(num) && num > 0 && num <= 1_000_000_000;
+  return Number.isFinite(num) && num > 0 && num <= MAX_MONETARY_AMOUNT;
 }
 
 export function validateNonNegativeAmount(value) {
   const num = Number(value);
-  return Number.isFinite(num) && num >= 0 && num <= 1_000_000_000;
+  return Number.isFinite(num) && num >= 0 && num <= MAX_MONETARY_AMOUNT;
+}
+
+export function isValidIsoDate(val) {
+  if (typeof val !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
+  const [y, m, d] = val.split('-').map(Number);
+  if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+export function isValidHexColor(val) {
+  return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val);
 }
 
 export function sanitizeUrl(rawUrl) {
@@ -180,11 +195,35 @@ export function sanitizeUrl(rawUrl) {
     const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     const parsed = new URL(withProto);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.href;
+      return parsed.href.slice(0, 500);
     }
     return '';
   } catch {
     return '';
+  }
+}
+
+/**
+ * Prevents duplicate form submissions on double-click and guarantees submit
+ * buttons are re-enabled even if an async network request fails.
+ */
+export async function withSubmitLock(formOrBtn, asyncFn) {
+  const btn =
+    formOrBtn?.tagName === 'BUTTON'
+      ? formOrBtn
+      : formOrBtn?.querySelector?.('button[type="submit"]');
+  if (btn?.dataset.busy === '1') return;
+  if (btn) {
+    btn.dataset.busy = '1';
+    btn.disabled = true;
+  }
+  try {
+    return await asyncFn();
+  } finally {
+    if (btn && document.contains(btn)) {
+      btn.dataset.busy = '';
+      btn.disabled = false;
+    }
   }
 }
 

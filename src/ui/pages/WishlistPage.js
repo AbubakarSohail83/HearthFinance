@@ -6,11 +6,14 @@ import {
   formatDateReadable,
   getCurrencyMeta,
   getTodayIso,
+  isValidIsoDate,
   sanitizeUrl,
   validateNonNegativeAmount,
   validatePositiveAmount,
+  withSubmitLock,
 } from '../../utils/format.js';
 import { icon } from '../../utils/icons.js';
+import { tip } from '../../utils/tooltips.js';
 import { store } from '../../state/store.js';
 
 let wishFormOpen = false;
@@ -65,17 +68,17 @@ export function renderWishlistPage(state) {
     <!-- Summary Strip -->
     <section class="insights-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
       <div class="card insight-card">
-        <div class="section-label">Pending Wishlist</div>
+        <div class="section-label">Pending Wishlist ${tip('Total estimated cost of items you plan to buy later—parking items here helps avoid impulse purchases.')}</div>
         <div class="insight-card-val num">${formatCurrency(pendingTotal, currency, { decimals: 0 })}</div>
         <div class="insight-card-sub num">${pending.length} planned ${pending.length === 1 ? 'item' : 'items'}</div>
       </div>
       <div class="card insight-card">
-        <div class="section-label">High Priority Queue</div>
+        <div class="section-label">High Priority Queue ${tip('Items marked High Priority so you know how much cash to set aside first.')}</div>
         <div class="insight-card-val num" style="color:var(--terracotta);">${formatCurrency(highPriorityTotal, currency, { decimals: 0 })}</div>
         <div class="insight-card-sub num">${pending.filter((w) => w.priority === 'high').length} high-priority items</div>
       </div>
       <div class="card insight-card">
-        <div class="section-label">Purchased Archive</div>
+        <div class="section-label">Purchased Archive ${tip('Items you marked bought—including any converted directly into a Daily Expense.')}</div>
         <div class="insight-card-val num" style="color:var(--accent-ink);">${bought.length}</div>
         <div class="insight-card-sub">Completed items tracked</div>
       </div>
@@ -98,7 +101,7 @@ export function renderWishlistPage(state) {
               <label for="wish-price">Estimated Price (${escapeHtml(currency)})</label>
               <div class="input-prefix-wrap">
                 <span class="input-prefix">${escapeHtml(curMeta.symbol)}</span>
-                <input class="input num" id="wish-price" name="estimatedPrice" type="number" step="0.01" min="0" placeholder="0.00" value="${escapeHtml(editingItem?.estimatedPrice ?? '')}" required />
+                <input class="input num" id="wish-price" name="estimatedPrice" type="number" step="0.01" min="0" max="1000000000" placeholder="0.00" value="${escapeHtml(editingItem?.estimatedPrice ?? '')}" required />
               </div>
             </div>
             <div class="field">
@@ -127,7 +130,7 @@ export function renderWishlistPage(state) {
             </div>
             <div class="field">
               <label for="wish-url">Product Link (optional)</label>
-              <input class="input" id="wish-url" name="url" type="url" maxlength="500" placeholder="https://..." value="${escapeHtml(editingItem?.url || '')}" />
+              <input class="input" id="wish-url" name="url" type="text" inputmode="url" maxlength="500" placeholder="https://example.com/item" value="${escapeHtml(editingItem?.url || '')}" />
             </div>
             <div class="field">
               <label for="wish-notes">Note / Why Buy (optional)</label>
@@ -288,41 +291,52 @@ export function bindWishlistEvents(root, state) {
         String(fd.get('targetCategoryId') || '') ||
         findCategoryBySlug(state.categories, 'cat_shopping', 'Shopping')?.id ||
         null;
-      const url = sanitizeUrl(fd.get('url'));
+      const rawUrl = String(fd.get('url') || '').trim();
+      const url = sanitizeUrl(rawUrl);
       const notes = String(fd.get('notes') || '').trim();
 
-      if (!name) {
-        store.toast('Please enter an item name.', 'error');
+      if (!name || name.length > 120) {
+        store.toast('Item name must be between 1 and 120 characters.', 'error');
         return;
       }
       if (!validateNonNegativeAmount(estimatedPrice)) {
-        store.toast('Estimated price must be zero or positive.', 'error');
+        store.toast('Estimated price must be between 0 and 1,000,000,000.', 'error');
+        return;
+      }
+      if (rawUrl && !url) {
+        store.toast('Please enter a valid http:// or https:// link (or leave blank).', 'error');
         return;
       }
 
-      if (editingWishId) {
-        await store.editWishlistItem(editingWishId, {
-          name,
-          estimatedPrice,
-          priority,
-          targetCategoryId,
-          url,
-          notes,
-        });
-        store.toast('Wishlist item updated.');
-      } else {
-        await store.addWishlistItem({
-          name,
-          estimatedPrice,
-          priority,
-          targetCategoryId,
-          url,
-          notes,
-        });
-      }
-      wishFormOpen = false;
-      editingWishId = null;
-      store.notify();
+      await withSubmitLock(form, async () => {
+        try {
+          if (editingWishId) {
+            await store.editWishlistItem(editingWishId, {
+              name,
+              estimatedPrice,
+              priority,
+              targetCategoryId,
+              url,
+              notes,
+            });
+            store.toast('Wishlist item updated.');
+          } else {
+            await store.addWishlistItem({
+              name,
+              estimatedPrice,
+              priority,
+              targetCategoryId,
+              url,
+              notes,
+            });
+          }
+          wishFormOpen = false;
+          editingWishId = null;
+          store.notify('page');
+        } catch (err) {
+          store.toast(err.message || 'Could not save wishlist item.', 'error');
+        }
+      });
     });
   }
 
@@ -347,17 +361,29 @@ export function bindWishlistEvents(root, state) {
 
   root.querySelectorAll('[data-wish-delete]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await store.removeWishlistItem(btn.getAttribute('data-wish-delete'));
+      await withSubmitLock(btn, async () => {
+        try {
+          await store.removeWishlistItem(btn.getAttribute('data-wish-delete'));
+        } catch (err) {
+          store.toast(err.message || 'Could not delete item.', 'error');
+        }
+      });
     });
   });
 
   root.querySelectorAll('[data-wish-reopen]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await store.editWishlistItem(btn.getAttribute('data-wish-reopen'), {
-        status: 'pending',
-        purchasedAt: null,
+      await withSubmitLock(btn, async () => {
+        try {
+          await store.editWishlistItem(btn.getAttribute('data-wish-reopen'), {
+            status: 'pending',
+            purchasedAt: null,
+          });
+          store.toast('Moved item back to Pending.', 'info');
+        } catch (err) {
+          store.toast(err.message || 'Could not update item.', 'error');
+        }
       });
-      store.toast('Moved item back to Pending.', 'info');
     });
   });
 
@@ -403,7 +429,7 @@ export function renderWishlistConvertModal(state) {
               <label for="wc-amount">Final Price Paid (${escapeHtml(currency)})</label>
               <div class="input-prefix-wrap">
                 <span class="input-prefix">${escapeHtml(curMeta.symbol)}</span>
-                <input class="input num" id="wc-amount" name="finalAmount" type="number" step="0.01" min="0.01" value="${escapeHtml(item.estimatedPrice || '')}" required />
+                <input class="input num" id="wc-amount" name="finalAmount" type="number" step="0.01" min="0.01" max="1000000000" value="${escapeHtml(item.estimatedPrice || '')}" required />
               </div>
             </div>
             <div class="field">
@@ -458,9 +484,15 @@ export function bindWishlistConvertEvents(root, state) {
   const item = state.modal?.payload;
   if (!item) return;
 
-  root.querySelector('#wc-mark-only')?.addEventListener('click', async () => {
-    await store.purchaseWishlistItem(item, { convertToExpense: false });
-    store.closeModal();
+  root.querySelector('#wc-mark-only')?.addEventListener('click', async (e) => {
+    await withSubmitLock(e.currentTarget, async () => {
+      try {
+        await store.purchaseWishlistItem(item, { convertToExpense: false });
+        store.closeModal();
+      } catch (err) {
+        store.toast(err.message || 'Could not mark item as bought.', 'error');
+      }
+    });
   });
 
   const form = root.querySelector('#wish-convert-form');
@@ -469,22 +501,33 @@ export function bindWishlistConvertEvents(root, state) {
       e.preventDefault();
       const fd = new FormData(form);
       const finalAmount = Number(fd.get('finalAmount'));
+      const date = String(fd.get('date') || getTodayIso());
       if (!validatePositiveAmount(finalAmount)) {
-        store.toast('Please enter a positive final price to log as an expense.', 'error');
+        store.toast('Final price must be between 0.01 and 1,000,000,000.', 'error');
         return;
       }
-      await store.purchaseWishlistItem(item, {
-        convertToExpense: true,
-        finalAmount,
-        categoryId:
-          String(fd.get('categoryId') || '') ||
-          findCategoryBySlug(state.categories, 'cat_shopping', 'Shopping')?.id ||
-          null,
-        date: String(fd.get('date') || getTodayIso()),
-        paymentMethod: String(fd.get('paymentMethod') || 'Card'),
-        note: String(fd.get('note') || item.name).trim(),
+      if (!isValidIsoDate(date)) {
+        store.toast('Please choose a valid purchase date.', 'error');
+        return;
+      }
+      await withSubmitLock(form, async () => {
+        try {
+          await store.purchaseWishlistItem(item, {
+            convertToExpense: true,
+            finalAmount,
+            categoryId:
+              String(fd.get('categoryId') || '') ||
+              findCategoryBySlug(state.categories, 'cat_shopping', 'Shopping')?.id ||
+              null,
+            date,
+            paymentMethod: String(fd.get('paymentMethod') || 'Card'),
+            note: String(fd.get('note') || item.name).trim(),
+          });
+          store.closeModal();
+        } catch (err) {
+          store.toast(err.message || 'Could not convert wishlist item.', 'error');
+        }
       });
-      store.closeModal();
     });
   }
 }

@@ -1,5 +1,11 @@
 import { CATEGORY_COLOR_SWATCHES, CATEGORY_ICONS } from '../../config/constants.js';
-import { escapeHtml, formatCurrency, getCurrencyMeta } from '../../utils/format.js';
+import {
+  escapeHtml,
+  formatCurrency,
+  getCurrencyMeta,
+  validateNonNegativeAmount,
+  withSubmitLock,
+} from '../../utils/format.js';
 import { icon } from '../../utils/icons.js';
 import { store } from '../../state/store.js';
 
@@ -60,7 +66,7 @@ export function renderCategoryManagerModal(state) {
               <label for="cat-limit-input">Monthly Soft Limit (${escapeHtml(currency)}, optional)</label>
               <div class="input-prefix-wrap">
                 <span class="input-prefix">${escapeHtml(curMeta.symbol)}</span>
-                <input class="input num" id="cat-limit-input" type="number" min="0" step="10" placeholder="No limit" value="${escapeHtml(draftCat.monthlyLimit)}" />
+                <input class="input num" id="cat-limit-input" type="number" min="0" max="1000000000" step="10" placeholder="No limit" value="${escapeHtml(draftCat.monthlyLimit)}" />
               </div>
             </div>
           </div>
@@ -160,14 +166,14 @@ export function bindCategoryManagerEvents(root, state) {
   root.querySelectorAll('[data-cat-color]').forEach((btn) => {
     btn.addEventListener('click', () => {
       draftCat.color = btn.getAttribute('data-cat-color');
-      store.notify();
+      store.notify('modal');
     });
   });
 
   root.querySelectorAll('[data-cat-icon]').forEach((btn) => {
     btn.addEventListener('click', () => {
       draftCat.icon = btn.getAttribute('data-cat-icon');
-      store.notify();
+      store.notify('modal');
     });
   });
 
@@ -175,7 +181,7 @@ export function bindCategoryManagerEvents(root, state) {
   if (cancelEdit) {
     cancelEdit.addEventListener('click', () => {
       resetCategoryDraft();
-      store.notify();
+      store.notify('modal');
     });
   }
 
@@ -190,7 +196,7 @@ export function bindCategoryManagerEvents(root, state) {
         icon: cat.icon,
         monthlyLimit: cat.monthlyLimit !== null && cat.monthlyLimit !== undefined ? String(cat.monthlyLimit) : '',
       };
-      store.notify();
+      store.notify('modal');
     });
   });
 
@@ -212,31 +218,45 @@ export function bindCategoryManagerEvents(root, state) {
       e.preventDefault();
       const name = (nameInput?.value || '').trim();
       const monthlyLimit = limitInput?.value ?? '';
-      if (!name) {
-        store.toast('Please enter a category name.', 'error');
+      if (!name || name.length > 48) {
+        store.toast('Category name must be between 1 and 48 characters.', 'error');
         return;
       }
-      try {
-        if (draftCat.editingId) {
-          await store.editCategory(draftCat.editingId, {
-            name,
-            color: draftCat.color,
-            icon: draftCat.icon,
-            monthlyLimit,
-          });
-        } else {
-          await store.addCategory({
-            name,
-            type: 'expense',
-            color: draftCat.color,
-            icon: draftCat.icon,
-            monthlyLimit,
-          });
-        }
-        resetCategoryDraft();
-      } catch (err) {
-        store.toast(err.message || 'Could not save category.', 'error');
+      const dup = state.categories.some(
+        (c) => c.id !== draftCat.editingId && c.name.trim().toLowerCase() === name.toLowerCase()
+      );
+      if (dup) {
+        store.toast(`A category named "${name}" already exists.`, 'error');
+        return;
       }
+      if (monthlyLimit !== '' && !validateNonNegativeAmount(monthlyLimit)) {
+        store.toast('Monthly limit must be between 0 and 1,000,000,000.', 'error');
+        return;
+      }
+
+      await withSubmitLock(form, async () => {
+        try {
+          if (draftCat.editingId) {
+            await store.editCategory(draftCat.editingId, {
+              name,
+              color: draftCat.color,
+              icon: draftCat.icon,
+              monthlyLimit,
+            });
+          } else {
+            await store.addCategory({
+              name,
+              type: 'expense',
+              color: draftCat.color,
+              icon: draftCat.icon,
+              monthlyLimit,
+            });
+          }
+          resetCategoryDraft();
+        } catch (err) {
+          store.toast(err.message || 'Could not save category.', 'error');
+        }
+      });
     });
   }
 }

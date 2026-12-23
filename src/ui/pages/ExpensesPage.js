@@ -8,26 +8,20 @@ import {
   getMonthKeyFromDate,
   getRecentMonthKeys,
   getTodayIso,
+  isValidIsoDate,
   validatePositiveAmount,
+  withSubmitLock,
 } from '../../utils/format.js';
 import { icon } from '../../utils/icons.js';
+import { tip } from '../../utils/tooltips.js';
 import { store } from '../../state/store.js';
 
-export function renderExpensesPage(state) {
-  const currency = state.profile?.currency || 'SGD';
-  const curMeta = getCurrencyMeta(currency);
-  const categories = state.categories.filter((c) => c.type !== 'income');
+function getFilteredExpenses(state) {
   const catMap = new Map(state.categories.map((c) => [c.id, c]));
   const filters = state.expenseFilters;
-
-  // Build available months list from expenses + recent 6 months
-  const monthSet = new Set(getRecentMonthKeys(6));
-  state.expenses.forEach((e) => monthSet.add(getMonthKeyFromDate(e.date)));
-  const availableMonths = [...monthSet].sort((a, b) => (a < b ? 1 : -1));
-
-  // Filter & Sort Expenses
   const query = (filters.search || '').trim().toLowerCase();
-  const filtered = state.expenses
+
+  return state.expenses
     .filter((exp) => {
       if (filters.month !== 'all' && getMonthKeyFromDate(exp.date) !== filters.month) return false;
       if (filters.categoryId !== 'all' && exp.categoryId !== filters.categoryId) return false;
@@ -46,10 +40,103 @@ export function renderExpensesPage(state) {
       if (filters.sortBy === 'amount_asc') return a.amount - b.amount;
       return a.date !== b.date ? (a.date < b.date ? 1 : -1) : (a.createdAt < b.createdAt ? 1 : -1);
     });
+}
 
+function renderLedgerBody(state) {
+  const currency = state.profile?.currency || 'SGD';
+  const catMap = new Map(state.categories.map((c) => [c.id, c]));
+  const filters = state.expenseFilters;
+  const filtered = getFilteredExpenses(state);
   const filteredTotal = filtered.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
   const hasActiveFilter =
-    Boolean(query) || filters.categoryId !== 'all' || filters.paymentMethod !== 'all' || filters.month !== 'all';
+    Boolean((filters.search || '').trim()) ||
+    filters.categoryId !== 'all' ||
+    filters.paymentMethod !== 'all' ||
+    filters.month !== 'all';
+
+  return `
+    <div class="filter-summary-bar">
+      <div class="num">
+        Showing <strong>${filtered.length}</strong> ${filtered.length === 1 ? 'expense' : 'expenses'} &bull; Total:
+        <strong style="color:var(--ink-primary);">${formatCurrency(filteredTotal, currency)}</strong>
+      </div>
+      ${
+        hasActiveFilter
+          ? `<button type="button" class="link-btn" style="font-size:0.82rem;" id="exp-reset-filters">Reset filters</button>`
+          : ''
+      }
+    </div>
+
+    ${
+      filtered.length === 0
+        ? `
+      <div class="empty-state">
+        <div class="empty-state-icon">${icon('receipt', 22)}</div>
+        <h3>No matching expenses</h3>
+        <p>Try broadening your filters or log a new expense using the fast entry bar above.</p>
+        ${hasActiveFilter ? '<button type="button" class="btn btn-secondary btn-sm" id="exp-empty-reset">Show All Expenses</button>' : ''}
+      </div>
+    `
+        : `
+      <div class="tx-list">
+        ${filtered
+          .map((exp) => {
+            const cat = catMap.get(exp.categoryId) || { name: 'Uncategorized', color: '#7D7367', icon: 'tag' };
+            const sourceTag =
+              exp.source === 'grocery'
+                ? '<span class="badge badge-emerald" style="font-size:0.68rem;">Grocery Run</span>'
+                : exp.source === 'wishlist'
+                ? '<span class="badge badge-amber" style="font-size:0.68rem;">Wishlist</span>'
+                : '';
+
+            return `
+            <div class="tx-row">
+              <div class="cat-icon-badge" style="width:40px;height:40px;background:${escapeHtml(cat.color)}1A;color:${escapeHtml(cat.color)};">
+                ${icon(cat.icon, 18)}
+              </div>
+              <div class="tx-main">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="tx-title">${escapeHtml(exp.note || cat.name)}</span>
+                  ${sourceTag}
+                </div>
+                <div class="tx-meta">
+                  <span style="font-weight:600;color:${escapeHtml(cat.color)};">${escapeHtml(cat.name)}</span>
+                  <span>&bull;</span>
+                  <span class="num">${escapeHtml(formatDateReadable(exp.date))}</span>
+                  <span>&bull;</span>
+                  <span>${escapeHtml(exp.paymentMethod || 'Card')}</span>
+                </div>
+              </div>
+              <div class="tx-right">
+                <span class="tx-amount num">${formatCurrency(exp.amount, currency)}</span>
+                <div style="display:flex;gap:4px;">
+                  <button type="button" class="btn btn-ghost btn-icon-sm" data-exp-edit="${escapeHtml(exp.id)}" title="Edit expense">
+                    ${icon('edit', 15)}
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-icon-sm" style="color:var(--terracotta);" data-exp-delete="${escapeHtml(exp.id)}" title="Delete expense">
+                    ${icon('trash', 15)}
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+          })
+          .join('')}
+      </div>
+    `
+    }
+  `;
+}
+
+export function renderExpensesPage(state) {
+  const currency = state.profile?.currency || 'SGD';
+  const curMeta = getCurrencyMeta(currency);
+  const categories = state.categories.filter((c) => c.type !== 'income');
+  const filters = state.expenseFilters;
+
+  const monthSet = new Set(getRecentMonthKeys(6));
+  state.expenses.forEach((e) => monthSet.add(getMonthKeyFromDate(e.date)));
+  const availableMonths = [...monthSet].sort((a, b) => (a < b ? 1 : -1));
 
   return `
     <div class="page-header">
@@ -68,15 +155,17 @@ export function renderExpensesPage(state) {
     <!-- Fast Inline Entry Form -->
     <section class="card quick-entry-card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-        <span class="section-label">Quick Log Expense</span>
-        <span style="font-size:0.78rem;color:var(--ink-muted);">Food &amp; Home Misc are tracked separately by default</span>
+        <span class="section-label">
+          Quick Log Expense ${tip('Every expense automatically updates your Monthly Pulse bandwidth cards and Analytics charts.')}
+        </span>
+        <span style="font-size:0.78rem;color:var(--ink-muted);">Food &amp; Home Misc are tracked separately</span>
       </div>
       <form id="inline-expense-form" class="quick-entry-grid">
         <div class="field">
           <label for="fast-amount">Amount</label>
           <div class="input-prefix-wrap">
             <span class="input-prefix">${escapeHtml(curMeta.symbol)}</span>
-            <input class="input num" id="fast-amount" name="amount" type="number" step="0.01" min="0.01" placeholder="0.00" required />
+            <input class="input num" id="fast-amount" name="amount" type="number" step="0.01" min="0.01" max="1000000000" placeholder="0.00" required />
           </div>
         </div>
 
@@ -159,81 +248,66 @@ export function renderExpensesPage(state) {
         </select>
       </div>
 
-      <div class="filter-summary-bar">
-        <div class="num">
-          Showing <strong>${filtered.length}</strong> ${filtered.length === 1 ? 'expense' : 'expenses'} &bull; Total:
-          <strong style="color:var(--ink-primary);">${formatCurrency(filteredTotal, currency)}</strong>
-        </div>
-        ${
-          hasActiveFilter
-            ? `<button type="button" class="link-btn" style="font-size:0.82rem;" id="exp-reset-filters">Reset filters</button>`
-            : ''
-        }
+      <div id="expenses-ledger-body">
+        ${renderLedgerBody(state)}
       </div>
-
-      ${
-        filtered.length === 0
-          ? `
-        <div class="empty-state">
-          <div class="empty-state-icon">${icon('receipt', 22)}</div>
-          <h3>No matching expenses</h3>
-          <p>Try broadening your filters or log a new expense using the fast entry bar above.</p>
-          ${hasActiveFilter ? '<button type="button" class="btn btn-secondary btn-sm" id="exp-empty-reset">Show All Expenses</button>' : ''}
-        </div>
-      `
-          : `
-        <div class="tx-list">
-          ${filtered
-            .map((exp) => {
-              const cat = catMap.get(exp.categoryId) || { name: 'Uncategorized', color: '#524B43', icon: 'tag' };
-              const sourceTag =
-                exp.source === 'grocery'
-                  ? '<span class="badge badge-emerald" style="font-size:0.68rem;">Grocery Run</span>'
-                  : exp.source === 'wishlist'
-                  ? '<span class="badge badge-amber" style="font-size:0.68rem;">Wishlist</span>'
-                  : '';
-
-              return `
-              <div class="tx-row">
-                <div class="cat-icon-badge" style="width:40px;height:40px;background:${escapeHtml(cat.color)}1A;color:${escapeHtml(cat.color)};">
-                  ${icon(cat.icon, 18)}
-                </div>
-                <div class="tx-main">
-                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <span class="tx-title">${escapeHtml(exp.note || cat.name)}</span>
-                    ${sourceTag}
-                  </div>
-                  <div class="tx-meta">
-                    <span style="font-weight:600;color:${escapeHtml(cat.color)};">${escapeHtml(cat.name)}</span>
-                    <span>&bull;</span>
-                    <span class="num">${escapeHtml(formatDateReadable(exp.date))}</span>
-                    <span>&bull;</span>
-                    <span>${escapeHtml(exp.paymentMethod || 'Card')}</span>
-                  </div>
-                </div>
-                <div class="tx-right">
-                  <span class="tx-amount num">${formatCurrency(exp.amount, currency)}</span>
-                  <div style="display:flex;gap:4px;">
-                    <button type="button" class="btn btn-ghost btn-icon-sm" data-exp-edit="${escapeHtml(exp.id)}" title="Edit expense">
-                      ${icon('edit', 15)}
-                    </button>
-                    <button type="button" class="btn btn-ghost btn-icon-sm" style="color:var(--terracotta);" data-exp-delete="${escapeHtml(exp.id)}" title="Delete expense">
-                      ${icon('trash', 15)}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            `;
-            })
-            .join('')}
-        </div>
-      `
-      }
     </section>
   `;
 }
 
+function bindLedgerRowEvents(container) {
+  const resetFilters = () => {
+    store.setState(
+      {
+        expenseFilters: {
+          ...store.state.expenseFilters,
+          search: '',
+          categoryId: 'all',
+          paymentMethod: 'all',
+          month: 'all',
+        },
+      },
+      'page'
+    );
+  };
+  container.querySelector('#exp-reset-filters')?.addEventListener('click', resetFilters);
+  container.querySelector('#exp-empty-reset')?.addEventListener('click', resetFilters);
+
+  container.querySelectorAll('[data-exp-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const exp = store.state.expenses.find((e) => e.id === btn.getAttribute('data-exp-edit'));
+      if (exp) store.openModal('expense', exp);
+    });
+  });
+
+  container.querySelectorAll('[data-exp-delete]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await withSubmitLock(btn, async () => {
+        try {
+          await store.removeExpense(btn.getAttribute('data-exp-delete'));
+        } catch (err) {
+          store.toast(err.message || 'Could not delete expense.', 'error');
+        }
+      });
+    });
+  });
+}
+
 export function bindExpensesEvents(root, state) {
+  const ledgerHost = root.querySelector('#expenses-ledger-body');
+  if (ledgerHost) bindLedgerRowEvents(ledgerHost);
+
+  const patchLedgerInPlace = (patch) => {
+    store.state = {
+      ...store.state,
+      expenseFilters: { ...store.state.expenseFilters, ...patch },
+    };
+    if (ledgerHost) {
+      ledgerHost.innerHTML = renderLedgerBody(store.state);
+      bindLedgerRowEvents(ledgerHost);
+    }
+  };
+
   const inlineForm = root.querySelector('#inline-expense-form');
   if (inlineForm) {
     inlineForm.addEventListener('submit', async (e) => {
@@ -246,20 +320,32 @@ export function bindExpensesEvents(root, state) {
       const note = String(fd.get('note') || '').trim();
 
       if (!validatePositiveAmount(amount)) {
-        store.toast('Please enter a positive expense amount.', 'error');
+        store.toast('Please enter an amount between 0.01 and 1,000,000,000.', 'error');
+        return;
+      }
+      if (!isValidIsoDate(date)) {
+        store.toast('Please select a valid date.', 'error');
         return;
       }
 
-      await store.addExpense({ amount, categoryId, date, paymentMethod, note });
-      store.toast('Expense added to your ledger.');
-      // Keep month filter synced if user logged into a different month
-      const loggedMonth = getMonthKeyFromDate(date);
-      if (state.expenseFilters.month !== 'all' && state.expenseFilters.month !== loggedMonth) {
-        store.setState({
-          expenseFilters: { ...state.expenseFilters, month: loggedMonth },
-          selectedMonth: loggedMonth,
-        });
-      }
+      await withSubmitLock(inlineForm, async () => {
+        try {
+          await store.addExpense({ amount, categoryId, date, paymentMethod, note });
+          store.toast('Expense added to your ledger.');
+          const loggedMonth = getMonthKeyFromDate(date);
+          if (state.expenseFilters.month !== 'all' && state.expenseFilters.month !== loggedMonth) {
+            store.setState(
+              {
+                expenseFilters: { ...store.state.expenseFilters, month: loggedMonth },
+                selectedMonth: loggedMonth,
+              },
+              'page'
+            );
+          }
+        } catch (err) {
+          store.toast(err.message || 'Could not log expense.', 'error');
+        }
+      });
     });
   }
 
@@ -267,61 +353,20 @@ export function bindExpensesEvents(root, state) {
     btn.addEventListener('click', () => store.openModal('categories', null));
   });
 
-  const updateFilter = (patch) => {
-    store.setState({
-      expenseFilters: { ...store.state.expenseFilters, ...patch },
-    });
-  };
-
-  const searchInput = root.querySelector('#exp-search-input');
-  if (searchInput) {
-    searchInput.addEventListener('input', () => {
-      const pos = searchInput.selectionStart;
-      updateFilter({ search: searchInput.value });
-      requestAnimationFrame(() => {
-        const nextInput = document.getElementById('exp-search-input');
-        if (nextInput) {
-          nextInput.focus();
-          if (pos !== null) nextInput.setSelectionRange(pos, pos);
-        }
-      });
-    });
-  }
-
-  const monthSel = root.querySelector('#exp-month-filter');
-  if (monthSel) monthSel.addEventListener('change', () => updateFilter({ month: monthSel.value }));
-
-  const catSel = root.querySelector('#exp-cat-filter');
-  if (catSel) catSel.addEventListener('change', () => updateFilter({ categoryId: catSel.value }));
-
-  const pmSel = root.querySelector('#exp-pm-filter');
-  if (pmSel) pmSel.addEventListener('change', () => updateFilter({ paymentMethod: pmSel.value }));
-
-  const sortSel = root.querySelector('#exp-sort');
-  if (sortSel) sortSel.addEventListener('change', () => updateFilter({ sortBy: sortSel.value }));
-
-  const resetFilters = () => {
-    updateFilter({
-      search: '',
-      categoryId: 'all',
-      paymentMethod: 'all',
-      month: 'all',
-    });
-  };
-  root.querySelector('#exp-reset-filters')?.addEventListener('click', resetFilters);
-  root.querySelector('#exp-empty-reset')?.addEventListener('click', resetFilters);
-
-  root.querySelectorAll('[data-exp-edit]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const exp = state.expenses.find((e) => e.id === btn.getAttribute('data-exp-edit'));
-      if (exp) store.openModal('expense', exp);
-    });
+  // Zero-lag in-place search & filtering (never destroys input or loses focus!)
+  root.querySelector('#exp-search-input')?.addEventListener('input', (e) => {
+    patchLedgerInPlace({ search: e.target.value });
   });
-
-  root.querySelectorAll('[data-exp-delete]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-exp-delete');
-      await store.removeExpense(id);
-    });
+  root.querySelector('#exp-month-filter')?.addEventListener('change', (e) => {
+    patchLedgerInPlace({ month: e.target.value });
+  });
+  root.querySelector('#exp-cat-filter')?.addEventListener('change', (e) => {
+    patchLedgerInPlace({ categoryId: e.target.value });
+  });
+  root.querySelector('#exp-pm-filter')?.addEventListener('change', (e) => {
+    patchLedgerInPlace({ paymentMethod: e.target.value });
+  });
+  root.querySelector('#exp-sort')?.addEventListener('change', (e) => {
+    patchLedgerInPlace({ sortBy: e.target.value });
   });
 }

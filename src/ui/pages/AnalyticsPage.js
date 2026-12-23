@@ -10,6 +10,7 @@ import {
   parseMonthKey,
 } from '../../utils/format.js';
 import { icon } from '../../utils/icons.js';
+import { tip } from '../../utils/tooltips.js';
 import { store } from '../../state/store.js';
 import {
   bindChartInteractions,
@@ -130,7 +131,7 @@ export function renderAnalyticsPage(state) {
     <!-- Editorial Insights Strip -->
     <section class="insights-grid">
       <div class="card insight-card">
-        <div class="section-label">Top Category</div>
+        <div class="section-label">Top Category ${tip('The single spending category taking the largest share of your outflow this month.')}</div>
         <div class="insight-card-val">${topCat ? escapeHtml(topCat.name) : '—'}</div>
         <div class="insight-card-sub num">
           ${
@@ -142,7 +143,7 @@ export function renderAnalyticsPage(state) {
       </div>
 
       <div class="card insight-card">
-        <div class="section-label">Average Daily Spend</div>
+        <div class="section-label">Average Daily Spend ${tip('Total spent this month divided by the number of days elapsed so far, plus your projected month-end total at this pace.')}</div>
         <div class="insight-card-val num">${formatCurrency(avgDaily, currency, { decimals: 0 })}/day</div>
         <div class="insight-card-sub num">
           Projected month-end: <strong>${formatCurrency(projectedMonthEnd, currency, { decimals: 0 })}</strong>
@@ -150,7 +151,7 @@ export function renderAnalyticsPage(state) {
       </div>
 
       <div class="card insight-card">
-        <div class="section-label">Food vs. Home Misc</div>
+        <div class="section-label">Food vs. Home Misc ${tip('Compares grocery & dining spending (Food) directly against household supplies & toiletries (Home Misc).')}</div>
         <div class="insight-card-val num" style="font-size:1.3rem;">
           ${formatCurrency(foodAmt, currency, { decimals: 0 })} <span class="muted" style="font-size:0.95rem;">/</span> ${formatCurrency(homeMiscAmt, currency, { decimals: 0 })}
         </div>
@@ -162,7 +163,7 @@ export function renderAnalyticsPage(state) {
       </div>
 
       <div class="card insight-card">
-        <div class="section-label">vs. Previous Month</div>
+        <div class="section-label">vs. Previous Month ${tip('Percentage change in total spending compared to the prior calendar month. Negative means you spent less!')}</div>
         <div class="insight-card-val num" style="color:${
           momDelta > 5 ? 'var(--terracotta)' : momDelta < -2 ? 'var(--accent-ink)' : 'var(--ink-primary)'
         };">

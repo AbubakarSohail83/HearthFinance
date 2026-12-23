@@ -11,7 +11,7 @@ const PRIMARY_NAV = [
 ];
 
 const PLANNING_NAV = [
-  { id: 'allocator', label: 'Salary & Tax Planner', icon: 'compass' },
+  { id: 'allocator', label: 'Money Funnel & Plan', icon: 'compass' },
   { id: 'wishlist', label: 'Things to Buy', icon: 'bookmark' },
   { id: 'groceries', label: 'Grocery Run', icon: 'cart' },
 ];
@@ -25,31 +25,22 @@ function getInitials(name = 'U') {
     .join('');
 }
 
-export function renderAppShell(state, pageMarkup) {
+export function renderAppShellFrame(state) {
   const isDark = state.theme === 'dark';
   const displayName = state.profile?.displayName || state.user?.displayName || 'Member';
   const email = state.profile?.email || state.user?.email || '';
-  const pendingWishCount = state.wishlist.filter((w) => w.status === 'pending').length;
-  const remainingGroceryCount = state.groceries.filter((g) => !g.checked).length;
-
-  const navBadge = (id) => {
-    if (id === 'wishlist' && pendingWishCount > 0) return `<span class="nav-badge num">${pendingWishCount}</span>`;
-    if (id === 'groceries' && remainingGroceryCount > 0)
-      return `<span class="nav-badge num">${remainingGroceryCount}</span>`;
-    return '';
-  };
 
   const renderNavBtn = (item) => `
     <button type="button" class="nav-item ${state.route === item.id ? 'active' : ''}" data-nav="${item.id}">
       ${icon(item.icon, 18)}
       <span>${item.label}</span>
-      ${navBadge(item.id)}
+      <span class="nav-badge num" data-nav-badge="${item.id}" style="display:none;"></span>
     </button>
   `;
 
   return `
-    <div class="app-shell">
-      <!-- Desktop Sidebar -->
+    <div class="app-shell" id="app-shell-root">
+      <!-- Persistent Desktop Sidebar (mounted once for zero-lag navigation) -->
       <aside class="sidebar" aria-label="Primary navigation">
         <div class="brand-lockup">
           <div class="brand-mark">H</div>
@@ -82,20 +73,20 @@ export function renderAppShell(state, pageMarkup) {
               ${icon('lock', 13)}
               <span>Private Ledger</span>
             </span>
-            <span class="num" style="color:var(--ink-muted);">${escapeHtml(state.profile?.currency || 'SGD')}</span>
+            <span class="num" id="shell-currency-label" style="color:var(--ink-muted);">${escapeHtml(state.profile?.currency || 'SGD')}</span>
           </div>
 
           <button type="button" class="user-card" data-action="open-profile" title="Profile & Preferences">
-            <div class="user-avatar">${escapeHtml(getInitials(displayName))}</div>
+            <div class="user-avatar" id="shell-user-initials">${escapeHtml(getInitials(displayName))}</div>
             <div class="user-meta">
-              <div class="user-meta-name">${escapeHtml(displayName)}</div>
-              <div class="user-meta-email">${escapeHtml(email)}</div>
+              <div class="user-meta-name" id="shell-user-name">${escapeHtml(displayName)}</div>
+              <div class="user-meta-email" id="shell-user-email">${escapeHtml(email)}</div>
             </div>
             ${icon('settings', 15)}
           </button>
 
           <div class="sidebar-util-row">
-            <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-theme" title="Toggle Light or Dark theme">
+            <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-theme" id="shell-theme-btn" title="Toggle Light or Dark theme">
               ${icon(isDark ? 'sun' : 'moon', 15)}
               <span>${isDark ? 'Light' : 'Dark'}</span>
             </button>
@@ -109,7 +100,6 @@ export function renderAppShell(state, pageMarkup) {
 
       <!-- Main Column -->
       <div class="main-wrapper">
-        <!-- Mobile Top Bar -->
         <header class="mobile-topbar">
           <div style="display:flex;align-items:center;gap:9px;">
             <div class="brand-mark" style="width:30px;height:30px;font-size:1rem;border-radius:9px;">H</div>
@@ -120,70 +110,96 @@ export function renderAppShell(state, pageMarkup) {
               ${icon('plus', 15)}
               <span>Add</span>
             </button>
-            <button type="button" class="btn btn-secondary btn-icon-sm" data-action="toggle-theme" aria-label="Toggle Theme">
+            <button type="button" class="btn btn-secondary btn-icon-sm" data-action="toggle-theme" id="mobile-theme-btn" aria-label="Toggle Theme">
               ${icon(isDark ? 'sun' : 'moon', 16)}
             </button>
           </div>
         </header>
 
-        <main class="main-content">
-          ${
-            state.loadingWorkspace
-              ? `<div class="card" style="text-align:center;padding:64px 24px;">
-                  <div class="section-title">Loading your private ledger...</div>
-                  <p class="secondary" style="margin-top:8px;">Fetching your categories, expenses, and goals.</p>
-                </div>`
-              : state.workspaceError
-              ? `<div class="card" style="max-width:620px;margin:24px auto;">
-                  <div class="alert-box alert-terracotta" style="margin-bottom:16px;">
-                    ${icon('alert', 18)}
-                    <div>
-                      <strong>Database Setup Needed</strong>
-                      <div style="margin-top:4px;">${escapeHtml(state.workspaceError)}</div>
-                    </div>
-                  </div>
-                  <p class="secondary" style="font-size:0.875rem;line-height:1.55;margin-bottom:18px;">
-                    Make sure you have executed <code>supabase/schema.sql</code> in your Supabase Dashboard (<strong>SQL Editor → New Query → Run</strong>), then retry syncing.
-                  </p>
-                  <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                    <button type="button" class="btn btn-primary" data-action="retry-workspace">Retry Connection</button>
-                    <button type="button" class="btn btn-secondary" data-action="logout">Sign Out</button>
-                  </div>
-                </div>`
-              : pageMarkup
-          }
-        </main>
+        <main class="main-content" id="shell-main"></main>
       </div>
 
       <!-- Mobile Bottom Navigation -->
       <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
-        <button type="button" class="mobile-nav-btn ${state.route === 'dashboard' ? 'active' : ''}" data-nav="dashboard">
+        <button type="button" class="mobile-nav-btn" data-nav="dashboard">
           ${icon('dashboard', 20)}
           <span>Home</span>
         </button>
-        <button type="button" class="mobile-nav-btn ${state.route === 'expenses' ? 'active' : ''}" data-nav="expenses">
+        <button type="button" class="mobile-nav-btn" data-nav="expenses">
           ${icon('receipt', 20)}
           <span>Expenses</span>
         </button>
-        <button type="button" class="mobile-nav-btn ${state.route === 'allocator' ? 'active' : ''}" data-nav="allocator">
+        <button type="button" class="mobile-nav-btn" data-nav="allocator">
           ${icon('compass', 20)}
-          <span>Planner</span>
+          <span>Funnel</span>
         </button>
-        <button type="button" class="mobile-nav-btn ${state.route === 'groceries' ? 'active' : ''}" data-nav="groceries">
+        <button type="button" class="mobile-nav-btn" data-nav="groceries">
           ${icon('cart', 20)}
           <span>Groceries</span>
         </button>
-        <button type="button" class="mobile-nav-btn ${state.mobileMenuOpen ? 'active' : ''}" data-action="toggle-mobile-menu">
+        <button type="button" class="mobile-nav-btn" data-action="toggle-mobile-menu">
           ${icon('menu', 20)}
           <span>More</span>
         </button>
       </nav>
 
-      ${
-        state.mobileMenuOpen
-          ? `
+      <div id="shell-mobile-drawer"></div>
+    </div>
+  `;
+}
+
+/**
+ * Lightweight targeted updates to persistent sidebar / mobile nav — zero full-DOM teardown!
+ */
+export function syncShellChrome(root, state) {
+  const isDark = state.theme === 'dark';
+  const displayName = state.profile?.displayName || state.user?.displayName || 'Member';
+  const email = state.profile?.email || state.user?.email || '';
+  const pendingWishCount = state.wishlist.filter((w) => w.status === 'pending').length;
+  const remainingGroceryCount = state.groceries.filter((g) => !g.checked).length;
+
+  root.querySelectorAll('[data-nav]').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-nav') === state.route);
+  });
+
+  const wishBadge = root.querySelector('[data-nav-badge="wishlist"]');
+  if (wishBadge) {
+    wishBadge.textContent = String(pendingWishCount);
+    wishBadge.style.display = pendingWishCount > 0 ? '' : 'none';
+  }
+  const grocBadge = root.querySelector('[data-nav-badge="groceries"]');
+  if (grocBadge) {
+    grocBadge.textContent = String(remainingGroceryCount);
+    grocBadge.style.display = remainingGroceryCount > 0 ? '' : 'none';
+  }
+
+  const curEl = root.querySelector('#shell-currency-label');
+  if (curEl) curEl.textContent = state.profile?.currency || 'SGD';
+  const nameEl = root.querySelector('#shell-user-name');
+  if (nameEl) nameEl.textContent = displayName;
+  const emailEl = root.querySelector('#shell-user-email');
+  if (emailEl) emailEl.textContent = email;
+  const initEl = root.querySelector('#shell-user-initials');
+  if (initEl) initEl.textContent = getInitials(displayName);
+
+  const deskThemeBtn = root.querySelector('#shell-theme-btn');
+  if (deskThemeBtn) {
+    deskThemeBtn.innerHTML = `${icon(isDark ? 'sun' : 'moon', 15)}<span>${isDark ? 'Light' : 'Dark'}</span>`;
+  }
+  const mobThemeBtn = root.querySelector('#mobile-theme-btn');
+  if (mobThemeBtn) {
+    mobThemeBtn.innerHTML = icon(isDark ? 'sun' : 'moon', 16);
+  }
+
+  // Mobile drawer
+  const drawerHost = root.querySelector('#shell-mobile-drawer');
+  if (drawerHost) {
+    if (!state.mobileMenuOpen) {
+      drawerHost.innerHTML = '';
+    } else {
+      drawerHost.innerHTML = `
         <div class="mobile-drawer-backdrop" data-action="close-mobile-menu">
-          <div class="mobile-drawer" data-stop-prop="true">
+          <div class="mobile-drawer">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
               <div class="section-title">More &amp; Account</div>
               <button type="button" class="btn btn-ghost btn-icon-sm" data-action="close-mobile-menu">
@@ -195,7 +211,8 @@ export function renderAppShell(state, pageMarkup) {
                 ${icon('chart', 18)} <span>Trends &amp; Analytics</span>
               </button>
               <button type="button" class="nav-item ${state.route === 'wishlist' ? 'active' : ''}" data-nav="wishlist">
-                ${icon('bookmark', 18)} <span>Things to Buy</span> ${navBadge('wishlist')}
+                ${icon('bookmark', 18)} <span>Things to Buy</span>
+                ${pendingWishCount > 0 ? `<span class="nav-badge num">${pendingWishCount}</span>` : ''}
               </button>
               <button type="button" class="nav-item" data-action="open-profile">
                 ${icon('settings', 18)} <span>Profile &amp; Settings</span>
@@ -211,11 +228,10 @@ export function renderAppShell(state, pageMarkup) {
             </div>
           </div>
         </div>
-      `
-          : ''
-      }
-    </div>
-  `;
+      `;
+      bindShellEvents(drawerHost);
+    }
+  }
 }
 
 export function bindShellEvents(root) {
@@ -233,14 +249,18 @@ export function bindShellEvents(root) {
     btn.addEventListener('click', () => store.openModal('profile', null));
   });
 
+  root.querySelectorAll('[data-action="toggle-theme"]').forEach((btn) => {
+    btn.addEventListener('click', () => store.toggleTheme());
+  });
+
   root.querySelectorAll('[data-action="toggle-mobile-menu"]').forEach((btn) => {
-    btn.addEventListener('click', () => store.setState({ mobileMenuOpen: !store.state.mobileMenuOpen }));
+    btn.addEventListener('click', () => store.setState({ mobileMenuOpen: !store.state.mobileMenuOpen }, 'page'));
   });
 
   root.querySelectorAll('[data-action="close-mobile-menu"]').forEach((el) => {
     el.addEventListener('click', (e) => {
       if (e.target === el || el.tagName === 'BUTTON') {
-        store.setState({ mobileMenuOpen: false });
+        store.setState({ mobileMenuOpen: false }, 'page');
       }
     });
   });
@@ -254,9 +274,5 @@ export function bindShellEvents(root) {
       await authService.logout();
       store.toast('Signed out securely.', 'info');
     });
-  });
-
-  root.querySelectorAll('[data-action="retry-workspace"]').forEach((btn) => {
-    btn.addEventListener('click', () => store.reloadWorkspace());
   });
 }

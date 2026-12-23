@@ -4,13 +4,13 @@
 -- Safe to run / re-run (idempotent) in:
 --   Supabase Dashboard -> SQL Editor -> New Query -> Run
 --
--- Features:
---   1. Six user-scoped tables mirroring Hearth's full feature set (SGD default)
---   2. Strict Row-Level Security (RLS): every row isolated by auth.uid() = user_id
---   3. Input validation CHECK constraints (positive amounts, valid enums, ranges)
---   4. Composite indexes for fast monthly, category, wishlist, grocery & plan queries
---   5. Automatic profile + default categories seeding on new user sign-up
---      (explicitly separating Food and Home Misc)
+-- Hardened 3-layer security & integrity:
+--   1. Strict Row-Level Security (RLS): auth.uid() = user_id on every table
+--   2. Cross-user FK RLS checks: expenses & wishlist can only reference categories
+--      and expenses owned by the same authenticated user
+--   3. Consistent CHECK constraints: trimmed non-empty text, max lengths,
+--      monetary bounds (<= 1,000,000,000), valid hex colors & strict enums
+--   4. Composite indexes & automatic sign-up trigger (SGD default; Food & Home Misc)
 -- =============================================================================
 
 create extension if not exists "pgcrypto";
@@ -33,22 +33,50 @@ $$;
 -- -----------------------------------------------------------------------------
 create table if not exists public.profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  display_name text not null default 'Member' check (char_length(display_name) between 1 and 80),
-  email text not null check (char_length(email) between 3 and 160),
-  theme text not null default 'light' check (theme in ('light', 'dark')),
-  currency text not null default 'SGD' check (char_length(currency) between 2 and 6),
-  monthly_budget_goal numeric(14, 2) not null default 5200 check (monthly_budget_goal >= 0),
-  monthly_salary numeric(14, 2) not null default 9000 check (monthly_salary >= 0),
-  base_balance numeric(14, 2) not null default 0 check (base_balance >= 0),
+  display_name text not null default 'Member',
+  email text not null,
+  theme text not null default 'light',
+  currency text not null default 'SGD',
+  monthly_budget_goal numeric(14, 2) not null default 5200,
+  monthly_salary numeric(14, 2) not null default 0,
+  base_balance numeric(14, 2) not null default 0,
   residency jsonb not null default '{"countryCode":"SG","visaType":"Employment Pass / Work Visa"}'::jsonb,
   allocator_draft jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
--- Ensure defaults update cleanly if table already existed from an earlier run
 alter table public.profiles alter column currency set default 'SGD';
 alter table public.profiles alter column monthly_budget_goal set default 5200;
+alter table public.profiles alter column monthly_salary set default 0;
+
+alter table public.profiles drop constraint if exists profiles_display_name_check;
+alter table public.profiles add constraint profiles_display_name_check
+  check (char_length(trim(display_name)) between 1 and 80);
+
+alter table public.profiles drop constraint if exists profiles_email_check;
+alter table public.profiles add constraint profiles_email_check
+  check (char_length(trim(email)) between 3 and 160);
+
+alter table public.profiles drop constraint if exists profiles_theme_check;
+alter table public.profiles add constraint profiles_theme_check
+  check (theme in ('light', 'dark'));
+
+alter table public.profiles drop constraint if exists profiles_currency_check;
+alter table public.profiles add constraint profiles_currency_check
+  check (char_length(trim(currency)) between 2 and 6);
+
+alter table public.profiles drop constraint if exists profiles_monthly_budget_goal_check;
+alter table public.profiles add constraint profiles_monthly_budget_goal_check
+  check (monthly_budget_goal >= 0 and monthly_budget_goal <= 1000000000);
+
+alter table public.profiles drop constraint if exists profiles_monthly_salary_check;
+alter table public.profiles add constraint profiles_monthly_salary_check
+  check (monthly_salary >= 0 and monthly_salary <= 1000000000);
+
+alter table public.profiles drop constraint if exists profiles_base_balance_check;
+alter table public.profiles add constraint profiles_base_balance_check
+  check (base_balance >= 0 and base_balance <= 1000000000);
 
 drop trigger if exists trg_profiles_updated_at on public.profiles;
 create trigger trg_profiles_updated_at
@@ -61,17 +89,37 @@ create trigger trg_profiles_updated_at
 create table if not exists public.categories (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  slug text, -- stable key for defaults (e.g. 'cat_food', 'cat_home_misc')
-  name text not null check (char_length(trim(name)) between 1 and 48),
-  type text not null default 'expense' check (type in ('expense', 'income')),
-  color text not null default '#1D6B52' check (color ~ '^#[0-9a-fA-F]{6}$'),
-  icon text not null default 'tag' check (char_length(icon) between 1 and 32),
+  slug text,
+  name text not null,
+  type text not null default 'expense',
+  color text not null default '#1D6B52',
+  icon text not null default 'tag',
   is_default boolean not null default false,
-  monthly_limit numeric(14, 2) check (monthly_limit is null or monthly_limit >= 0),
+  monthly_limit numeric(14, 2),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (user_id, slug)
 );
+
+alter table public.categories drop constraint if exists categories_name_check;
+alter table public.categories add constraint categories_name_check
+  check (char_length(trim(name)) between 1 and 48);
+
+alter table public.categories drop constraint if exists categories_type_check;
+alter table public.categories add constraint categories_type_check
+  check (type in ('expense', 'income'));
+
+alter table public.categories drop constraint if exists categories_color_check;
+alter table public.categories add constraint categories_color_check
+  check (color ~ '^#[0-9a-fA-F]{6}$');
+
+alter table public.categories drop constraint if exists categories_icon_check;
+alter table public.categories add constraint categories_icon_check
+  check (char_length(trim(icon)) between 1 and 32);
+
+alter table public.categories drop constraint if exists categories_monthly_limit_check;
+alter table public.categories add constraint categories_monthly_limit_check
+  check (monthly_limit is null or (monthly_limit >= 0 and monthly_limit <= 1000000000));
 
 create index if not exists idx_categories_user on public.categories (user_id, is_default desc, name asc);
 
@@ -87,14 +135,30 @@ create table if not exists public.expenses (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   category_id uuid references public.categories(id) on delete set null,
-  amount numeric(14, 2) not null check (amount > 0 and amount <= 1000000000),
+  amount numeric(14, 2) not null,
   expense_date date not null,
-  payment_method text not null default 'Card' check (char_length(payment_method) between 1 and 40),
-  note text not null default '' check (char_length(note) <= 300),
-  source text not null default 'manual' check (source in ('manual', 'wishlist', 'grocery')),
+  payment_method text not null default 'Card',
+  note text not null default '',
+  source text not null default 'manual',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.expenses drop constraint if exists expenses_amount_check;
+alter table public.expenses add constraint expenses_amount_check
+  check (amount > 0 and amount <= 1000000000);
+
+alter table public.expenses drop constraint if exists expenses_payment_method_check;
+alter table public.expenses add constraint expenses_payment_method_check
+  check (char_length(trim(payment_method)) between 1 and 40);
+
+alter table public.expenses drop constraint if exists expenses_note_check;
+alter table public.expenses add constraint expenses_note_check
+  check (char_length(note) <= 300);
+
+alter table public.expenses drop constraint if exists expenses_source_check;
+alter table public.expenses add constraint expenses_source_check
+  check (source in ('manual', 'wishlist', 'grocery'));
 
 create index if not exists idx_expenses_user_date
   on public.expenses (user_id, expense_date desc, created_at desc);
@@ -116,18 +180,42 @@ create trigger trg_expenses_updated_at
 create table if not exists public.wishlist_items (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  name text not null check (char_length(trim(name)) between 1 and 120),
-  estimated_price numeric(14, 2) not null default 0 check (estimated_price >= 0 and estimated_price <= 1000000000),
-  priority text not null default 'medium' check (priority in ('low', 'medium', 'high')),
-  status text not null default 'pending' check (status in ('pending', 'bought')),
+  name text not null,
+  estimated_price numeric(14, 2) not null default 0,
+  priority text not null default 'medium',
+  status text not null default 'pending',
   target_category_id uuid references public.categories(id) on delete set null,
-  url text not null default '' check (char_length(url) <= 500),
-  notes text not null default '' check (char_length(notes) <= 400),
+  url text not null default '',
+  notes text not null default '',
   linked_expense_id uuid references public.expenses(id) on delete set null,
   purchased_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.wishlist_items drop constraint if exists wishlist_items_name_check;
+alter table public.wishlist_items add constraint wishlist_items_name_check
+  check (char_length(trim(name)) between 1 and 120);
+
+alter table public.wishlist_items drop constraint if exists wishlist_items_estimated_price_check;
+alter table public.wishlist_items add constraint wishlist_items_estimated_price_check
+  check (estimated_price >= 0 and estimated_price <= 1000000000);
+
+alter table public.wishlist_items drop constraint if exists wishlist_items_priority_check;
+alter table public.wishlist_items add constraint wishlist_items_priority_check
+  check (priority in ('low', 'medium', 'high'));
+
+alter table public.wishlist_items drop constraint if exists wishlist_items_status_check;
+alter table public.wishlist_items add constraint wishlist_items_status_check
+  check (status in ('pending', 'bought'));
+
+alter table public.wishlist_items drop constraint if exists wishlist_items_url_check;
+alter table public.wishlist_items add constraint wishlist_items_url_check
+  check (char_length(url) <= 500);
+
+alter table public.wishlist_items drop constraint if exists wishlist_items_notes_check;
+alter table public.wishlist_items add constraint wishlist_items_notes_check
+  check (char_length(notes) <= 400);
 
 create index if not exists idx_wishlist_user_status_priority
   on public.wishlist_items (user_id, status, priority, created_at desc);
@@ -143,13 +231,25 @@ create trigger trg_wishlist_updated_at
 create table if not exists public.grocery_items (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  name text not null check (char_length(trim(name)) between 1 and 100),
-  quantity text not null default '' check (char_length(quantity) <= 40),
-  aisle text not null default 'Produce' check (char_length(aisle) <= 40),
+  name text not null,
+  quantity text not null default '',
+  aisle text not null default 'Produce',
   checked boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.grocery_items drop constraint if exists grocery_items_name_check;
+alter table public.grocery_items add constraint grocery_items_name_check
+  check (char_length(trim(name)) between 1 and 100);
+
+alter table public.grocery_items drop constraint if exists grocery_items_quantity_check;
+alter table public.grocery_items add constraint grocery_items_quantity_check
+  check (char_length(quantity) <= 40);
+
+alter table public.grocery_items drop constraint if exists grocery_items_aisle_check;
+alter table public.grocery_items add constraint grocery_items_aisle_check
+  check (char_length(aisle) <= 40);
 
 create index if not exists idx_groceries_user_checked_aisle
   on public.grocery_items (user_id, checked, aisle, created_at desc);
@@ -165,12 +265,12 @@ create trigger trg_groceries_updated_at
 create table if not exists public.allocations (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  month smallint not null check (month between 1 and 12),
-  year smallint not null check (year between 2020 and 2100),
-  currency text not null default 'SGD' check (char_length(currency) between 2 and 6),
-  framework text not null check (framework in ('baby-steps', '50-30-20', 'aggressive')),
-  monthly_salary numeric(14, 2) not null check (monthly_salary > 0),
-  base_balance numeric(14, 2) not null default 0 check (base_balance >= 0),
+  month smallint not null,
+  year smallint not null,
+  currency text not null default 'SGD',
+  framework text not null,
+  monthly_salary numeric(14, 2) not null,
+  base_balance numeric(14, 2) not null default 0,
   residency jsonb not null default '{}'::jsonb,
   tax_summary jsonb not null default '{}'::jsonb,
   outflows jsonb not null default '{}'::jsonb,
@@ -182,6 +282,30 @@ create table if not exists public.allocations (
 
 alter table public.allocations alter column currency set default 'SGD';
 
+alter table public.allocations drop constraint if exists allocations_month_check;
+alter table public.allocations add constraint allocations_month_check
+  check (month between 1 and 12);
+
+alter table public.allocations drop constraint if exists allocations_year_check;
+alter table public.allocations add constraint allocations_year_check
+  check (year between 2020 and 2100);
+
+alter table public.allocations drop constraint if exists allocations_currency_check;
+alter table public.allocations add constraint allocations_currency_check
+  check (char_length(trim(currency)) between 2 and 6);
+
+alter table public.allocations drop constraint if exists allocations_framework_check;
+alter table public.allocations add constraint allocations_framework_check
+  check (framework in ('baby-steps', '50-30-20', 'pay-yourself-first', 'conscious-spending', 'six-jars', 'aggressive', 'custom'));
+
+alter table public.allocations drop constraint if exists allocations_monthly_salary_check;
+alter table public.allocations add constraint allocations_monthly_salary_check
+  check (monthly_salary > 0 and monthly_salary <= 1000000000);
+
+alter table public.allocations drop constraint if exists allocations_base_balance_check;
+alter table public.allocations add constraint allocations_base_balance_check
+  check (base_balance >= 0 and base_balance <= 1000000000);
+
 create index if not exists idx_allocations_user_period
   on public.allocations (user_id, year desc, month desc, created_at desc);
 
@@ -191,7 +315,7 @@ create trigger trg_allocations_updated_at
   for each row execute function public.set_updated_at();
 
 -- =============================================================================
--- Row-Level Security (RLS) — Strict Per-User Data Isolation
+-- Row-Level Security (RLS) — Strict Per-User Isolation + Cross-User FK Guard
 -- =============================================================================
 
 alter table public.profiles enable row level security;
@@ -227,19 +351,44 @@ drop policy if exists "categories_owner_delete_custom_only" on public.categories
 create policy "categories_owner_delete_custom_only" on public.categories
   for delete using (auth.uid() = user_id and is_default = false);
 
--- Expenses
+-- Expenses (verifies referenced category_id belongs to the same user)
 drop policy if exists "expenses_owner_all" on public.expenses;
 create policy "expenses_owner_all" on public.expenses
   for all
   using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  with check (
+    auth.uid() = user_id
+    and (
+      category_id is null
+      or exists (
+        select 1 from public.categories c
+        where c.id = category_id and c.user_id = auth.uid()
+      )
+    )
+  );
 
--- Wishlist
+-- Wishlist (verifies referenced target_category_id and linked_expense_id belong to same user)
 drop policy if exists "wishlist_owner_all" on public.wishlist_items;
 create policy "wishlist_owner_all" on public.wishlist_items
   for all
   using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  with check (
+    auth.uid() = user_id
+    and (
+      target_category_id is null
+      or exists (
+        select 1 from public.categories c
+        where c.id = target_category_id and c.user_id = auth.uid()
+      )
+    )
+    and (
+      linked_expense_id is null
+      or exists (
+        select 1 from public.expenses e
+        where e.id = linked_expense_id and e.user_id = auth.uid()
+      )
+    )
+  );
 
 -- Groceries
 drop policy if exists "groceries_owner_all" on public.grocery_items;

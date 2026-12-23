@@ -1,10 +1,33 @@
 import { getSupabaseClient } from './supabaseClient.js';
 import { buildDefaultCategories, buildDefaultUserProfile } from '../data/defaults.js';
+import {
+  isValidHexColor,
+  isValidIsoDate,
+  sanitizeUrl,
+  validateNonNegativeAmount,
+  validatePositiveAmount,
+} from '../utils/format.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VALID_FRAMEWORKS = [
+  'baby-steps',
+  '50-30-20',
+  'pay-yourself-first',
+  'conscious-spending',
+  'six-jars',
+  'aggressive',
+  'custom',
+];
+const VALID_PRIORITIES = ['low', 'medium', 'high'];
+const VALID_WISH_STATUS = ['pending', 'bought'];
+const VALID_SOURCES = ['manual', 'wishlist', 'grocery'];
 
 function isUuid(val) {
   return typeof val === 'string' && UUID_RE.test(val);
+}
+
+function round2(n) {
+  return Math.round(Number(n) * 100) / 100;
 }
 
 function sortExpensesDesc(list) {
@@ -23,6 +46,18 @@ function formatSupabaseError(error, fallbackMsg) {
   }
   if (code === '42501') {
     return 'Permission denied by Row-Level Security. Please sign in again.';
+  }
+  if (code === '23514') {
+    return 'One or more values violated a database validation rule. Please check your inputs and try again.';
+  }
+  if (code === '23505') {
+    return 'A duplicate record already exists.';
+  }
+  if (code === '22003') {
+    return 'Number is too large. Enter an amount up to 1,000,000,000.';
+  }
+  if (code === '22007' || code === '22P02') {
+    return 'Invalid input format (please check dates and numbers).';
   }
   return msg || fallbackMsg;
 }
@@ -142,14 +177,14 @@ function mapAllocationRow(row) {
 }
 
 /**
- * Production Supabase Postgres Data Repository (strict per-user RLS)
+ * Production Supabase Postgres Data Repository
+ * Enforces strict service-layer validation mirroring every Postgres CHECK constraint.
  */
 export const dataService = {
   async loadUserWorkspace(user) {
     if (!user?.uid) throw new Error('Authentication required.');
     const supabase = getSupabaseClient();
 
-    // 1. Load or auto-create Profile
     let { data: profRow, error: profErr } = await supabase
       .from('profiles')
       .select('*')
@@ -190,7 +225,6 @@ export const dataService = {
       profRow = inserted;
     }
 
-    // 2. Fetch all user-scoped tables in parallel
     const [catRes, expRes, wishRes, grocRes, allocRes] = await Promise.all([
       supabase
         .from('categories')
@@ -227,7 +261,6 @@ export const dataService = {
       if (r.error) throw new Error(formatSupabaseError(r.error, 'Could not load workspace tables.'));
     }
 
-    // Auto-seed default categories if not yet created by the auth trigger
     let categoryRows = catRes.data || [];
     if (categoryRows.length === 0) {
       const defaults = buildDefaultCategories(user.uid).map((c) => ({
@@ -261,12 +294,42 @@ export const dataService = {
   async updateProfile(user, patch) {
     const supabase = getSupabaseClient();
     const dbPatch = {};
-    if (patch.displayName !== undefined) dbPatch.display_name = String(patch.displayName).trim().slice(0, 80);
-    if (patch.theme !== undefined) dbPatch.theme = patch.theme === 'dark' ? 'dark' : 'light';
-    if (patch.currency !== undefined) dbPatch.currency = String(patch.currency).trim().slice(0, 6);
-    if (patch.monthlyBudgetGoal !== undefined) dbPatch.monthly_budget_goal = Math.max(0, Number(patch.monthlyBudgetGoal) || 0);
-    if (patch.monthlySalary !== undefined) dbPatch.monthly_salary = Math.max(0, Number(patch.monthlySalary) || 0);
-    if (patch.baseBalance !== undefined) dbPatch.base_balance = Math.max(0, Number(patch.baseBalance) || 0);
+
+    if (patch.displayName !== undefined) {
+      const cleanName = String(patch.displayName).trim();
+      if (cleanName.length < 1 || cleanName.length > 80) {
+        throw new Error('Display name must be between 1 and 80 characters.');
+      }
+      dbPatch.display_name = cleanName;
+    }
+    if (patch.theme !== undefined) {
+      dbPatch.theme = patch.theme === 'dark' ? 'dark' : 'light';
+    }
+    if (patch.currency !== undefined) {
+      const cleanCur = String(patch.currency).trim().toUpperCase();
+      if (cleanCur.length < 2 || cleanCur.length > 6) {
+        throw new Error('Currency code must be 2–6 characters.');
+      }
+      dbPatch.currency = cleanCur;
+    }
+    if (patch.monthlyBudgetGoal !== undefined) {
+      if (!validateNonNegativeAmount(patch.monthlyBudgetGoal)) {
+        throw new Error('Monthly budget goal must be between 0 and 1,000,000,000.');
+      }
+      dbPatch.monthly_budget_goal = round2(patch.monthlyBudgetGoal);
+    }
+    if (patch.monthlySalary !== undefined) {
+      if (!validateNonNegativeAmount(patch.monthlySalary)) {
+        throw new Error('Monthly salary must be between 0 and 1,000,000,000.');
+      }
+      dbPatch.monthly_salary = round2(patch.monthlySalary);
+    }
+    if (patch.baseBalance !== undefined) {
+      if (!validateNonNegativeAmount(patch.baseBalance)) {
+        throw new Error('Base balance must be between 0 and 1,000,000,000.');
+      }
+      dbPatch.base_balance = round2(patch.baseBalance);
+    }
     if (patch.residency !== undefined) dbPatch.residency = patch.residency;
     if (patch.allocatorDraft !== undefined) dbPatch.allocator_draft = patch.allocatorDraft;
 
@@ -285,20 +348,30 @@ export const dataService = {
   // Categories CRUD (`public.categories`)
   // ===========================================================================
   async createCategory(user, payload) {
-    const supabase = getSupabaseClient();
-    const monthlyLimit =
-      payload.monthlyLimit !== '' && payload.monthlyLimit !== null && Number(payload.monthlyLimit) >= 0
-        ? Number(payload.monthlyLimit)
-        : null;
+    const name = String(payload.name || '').trim();
+    if (name.length < 1 || name.length > 48) {
+      throw new Error('Category name must be between 1 and 48 characters.');
+    }
+    const color = isValidHexColor(payload.color) ? payload.color : '#1D6B52';
+    const iconName = String(payload.icon || 'tag').trim().slice(0, 32) || 'tag';
 
+    let monthlyLimit = null;
+    if (payload.monthlyLimit !== '' && payload.monthlyLimit !== null && payload.monthlyLimit !== undefined) {
+      if (!validateNonNegativeAmount(payload.monthlyLimit)) {
+        throw new Error('Monthly category limit must be between 0 and 1,000,000,000.');
+      }
+      monthlyLimit = round2(payload.monthlyLimit);
+    }
+
+    const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('categories')
       .insert({
         user_id: user.uid,
-        name: String(payload.name || '').trim().slice(0, 48),
+        name,
         type: payload.type === 'income' ? 'income' : 'expense',
-        color: payload.color || '#1D6B52',
-        icon: payload.icon || 'tag',
+        color,
+        icon: iconName,
         is_default: false,
         monthly_limit: monthlyLimit,
       })
@@ -310,18 +383,35 @@ export const dataService = {
   },
 
   async updateCategory(user, categoryId, patch) {
-    const supabase = getSupabaseClient();
     const dbPatch = {};
-    if (patch.name !== undefined) dbPatch.name = String(patch.name).trim().slice(0, 48);
-    if (patch.color !== undefined) dbPatch.color = patch.color;
-    if (patch.icon !== undefined) dbPatch.icon = patch.icon;
+    if (patch.name !== undefined) {
+      const name = String(patch.name).trim();
+      if (name.length < 1 || name.length > 48) {
+        throw new Error('Category name must be between 1 and 48 characters.');
+      }
+      dbPatch.name = name;
+    }
+    if (patch.color !== undefined) {
+      if (!isValidHexColor(patch.color)) throw new Error('Invalid category color format.');
+      dbPatch.color = patch.color;
+    }
+    if (patch.icon !== undefined) {
+      const ic = String(patch.icon).trim().slice(0, 32);
+      if (!ic) throw new Error('Category icon is required.');
+      dbPatch.icon = ic;
+    }
     if (patch.monthlyLimit !== undefined) {
-      dbPatch.monthly_limit =
-        patch.monthlyLimit === '' || patch.monthlyLimit === null
-          ? null
-          : Math.max(0, Number(patch.monthlyLimit) || 0);
+      if (patch.monthlyLimit === '' || patch.monthlyLimit === null) {
+        dbPatch.monthly_limit = null;
+      } else {
+        if (!validateNonNegativeAmount(patch.monthlyLimit)) {
+          throw new Error('Monthly limit must be between 0 and 1,000,000,000.');
+        }
+        dbPatch.monthly_limit = round2(patch.monthlyLimit);
+      }
     }
 
+    const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('categories')
       .update(dbPatch)
@@ -359,19 +449,27 @@ export const dataService = {
   // Daily Expenses CRUD (`public.expenses`)
   // ===========================================================================
   async createExpense(user, payload) {
-    const supabase = getSupabaseClient();
-    const cleanAmount = Math.round(Number(payload.amount) * 100) / 100;
+    if (!validatePositiveAmount(payload.amount)) {
+      throw new Error('Expense amount must be greater than 0 and up to 1,000,000,000.');
+    }
+    if (!isValidIsoDate(payload.date)) {
+      throw new Error('Please choose a valid expense date (YYYY-MM-DD).');
+    }
+    const paymentMethod = String(payload.paymentMethod || 'Card').trim().slice(0, 40) || 'Card';
+    const note = String(payload.note || '').trim().slice(0, 300);
+    const source = VALID_SOURCES.includes(payload.source) ? payload.source : 'manual';
 
+    const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('expenses')
       .insert({
         user_id: user.uid,
         category_id: isUuid(payload.categoryId) ? payload.categoryId : null,
-        amount: cleanAmount,
+        amount: round2(payload.amount),
         expense_date: payload.date,
-        payment_method: payload.paymentMethod || 'Card',
-        note: String(payload.note || '').trim().slice(0, 300),
-        source: ['manual', 'wishlist', 'grocery'].includes(payload.source) ? payload.source : 'manual',
+        payment_method: paymentMethod,
+        note,
+        source,
       })
       .select('*')
       .single();
@@ -381,14 +479,32 @@ export const dataService = {
   },
 
   async updateExpense(user, expenseId, patch) {
-    const supabase = getSupabaseClient();
     const dbPatch = {};
-    if (patch.amount !== undefined) dbPatch.amount = Math.round(Number(patch.amount) * 100) / 100;
-    if (patch.categoryId !== undefined) dbPatch.category_id = isUuid(patch.categoryId) ? patch.categoryId : null;
-    if (patch.date !== undefined) dbPatch.expense_date = patch.date;
-    if (patch.paymentMethod !== undefined) dbPatch.payment_method = patch.paymentMethod;
-    if (patch.note !== undefined) dbPatch.note = String(patch.note).trim().slice(0, 300);
+    if (patch.amount !== undefined) {
+      if (!validatePositiveAmount(patch.amount)) {
+        throw new Error('Expense amount must be greater than 0 and up to 1,000,000,000.');
+      }
+      dbPatch.amount = round2(patch.amount);
+    }
+    if (patch.categoryId !== undefined) {
+      dbPatch.category_id = isUuid(patch.categoryId) ? patch.categoryId : null;
+    }
+    if (patch.date !== undefined) {
+      if (!isValidIsoDate(patch.date)) {
+        throw new Error('Please choose a valid expense date (YYYY-MM-DD).');
+      }
+      dbPatch.expense_date = patch.date;
+    }
+    if (patch.paymentMethod !== undefined) {
+      const pm = String(patch.paymentMethod).trim().slice(0, 40);
+      if (!pm) throw new Error('Payment method is required.');
+      dbPatch.payment_method = pm;
+    }
+    if (patch.note !== undefined) {
+      dbPatch.note = String(patch.note || '').trim().slice(0, 300);
+    }
 
+    const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('expenses')
       .update(dbPatch)
@@ -417,20 +533,26 @@ export const dataService = {
   // Wishlist CRUD (`public.wishlist_items`)
   // ===========================================================================
   async createWishlistItem(user, payload) {
-    const supabase = getSupabaseClient();
-    const price = Math.max(0, Math.round(Number(payload.estimatedPrice || 0) * 100) / 100);
-    const priority = ['low', 'medium', 'high'].includes(payload.priority) ? payload.priority : 'medium';
+    const name = String(payload.name || '').trim();
+    if (name.length < 1 || name.length > 120) {
+      throw new Error('Wishlist item name must be between 1 and 120 characters.');
+    }
+    if (!validateNonNegativeAmount(payload.estimatedPrice ?? 0)) {
+      throw new Error('Estimated price must be between 0 and 1,000,000,000.');
+    }
+    const priority = VALID_PRIORITIES.includes(payload.priority) ? payload.priority : 'medium';
 
+    const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('wishlist_items')
       .insert({
         user_id: user.uid,
-        name: String(payload.name || '').trim().slice(0, 120),
-        estimated_price: price,
+        name,
+        estimated_price: round2(payload.estimatedPrice ?? 0),
         priority,
         status: 'pending',
         target_category_id: isUuid(payload.targetCategoryId) ? payload.targetCategoryId : null,
-        url: String(payload.url || '').trim().slice(0, 500),
+        url: sanitizeUrl(payload.url),
         notes: String(payload.notes || '').trim().slice(0, 400),
       })
       .select('*')
@@ -441,22 +563,39 @@ export const dataService = {
   },
 
   async updateWishlistItem(user, itemId, patch) {
-    const supabase = getSupabaseClient();
     const dbPatch = {};
-    if (patch.name !== undefined) dbPatch.name = String(patch.name).trim().slice(0, 120);
-    if (patch.estimatedPrice !== undefined) dbPatch.estimated_price = Math.max(0, Number(patch.estimatedPrice) || 0);
-    if (patch.priority !== undefined) dbPatch.priority = patch.priority;
-    if (patch.status !== undefined) dbPatch.status = patch.status;
+    if (patch.name !== undefined) {
+      const name = String(patch.name).trim();
+      if (name.length < 1 || name.length > 120) {
+        throw new Error('Wishlist item name must be between 1 and 120 characters.');
+      }
+      dbPatch.name = name;
+    }
+    if (patch.estimatedPrice !== undefined) {
+      if (!validateNonNegativeAmount(patch.estimatedPrice)) {
+        throw new Error('Estimated price must be between 0 and 1,000,000,000.');
+      }
+      dbPatch.estimated_price = round2(patch.estimatedPrice);
+    }
+    if (patch.priority !== undefined) {
+      if (!VALID_PRIORITIES.includes(patch.priority)) throw new Error('Invalid priority value.');
+      dbPatch.priority = patch.priority;
+    }
+    if (patch.status !== undefined) {
+      if (!VALID_WISH_STATUS.includes(patch.status)) throw new Error('Invalid status value.');
+      dbPatch.status = patch.status;
+    }
     if (patch.targetCategoryId !== undefined) {
       dbPatch.target_category_id = isUuid(patch.targetCategoryId) ? patch.targetCategoryId : null;
     }
-    if (patch.url !== undefined) dbPatch.url = String(patch.url || '').trim().slice(0, 500);
+    if (patch.url !== undefined) dbPatch.url = sanitizeUrl(patch.url);
     if (patch.notes !== undefined) dbPatch.notes = String(patch.notes || '').trim().slice(0, 400);
     if (patch.linkedExpenseId !== undefined) {
       dbPatch.linked_expense_id = isUuid(patch.linkedExpenseId) ? patch.linkedExpenseId : null;
     }
     if (patch.purchasedAt !== undefined) dbPatch.purchased_at = patch.purchasedAt;
 
+    const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('wishlist_items')
       .update(dbPatch)
@@ -485,14 +624,19 @@ export const dataService = {
   // Grocery Run List CRUD (`public.grocery_items`)
   // ===========================================================================
   async createGroceryItem(user, payload) {
+    const name = String(payload.name || '').trim();
+    if (name.length < 1 || name.length > 100) {
+      throw new Error('Grocery item name must be between 1 and 100 characters.');
+    }
+
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('grocery_items')
       .insert({
         user_id: user.uid,
-        name: String(payload.name || '').trim().slice(0, 100),
+        name,
         quantity: String(payload.quantity || '').trim().slice(0, 40),
-        aisle: String(payload.aisle || 'Produce').trim().slice(0, 40),
+        aisle: String(payload.aisle || 'Produce').trim().slice(0, 40) || 'Produce',
         checked: false,
       })
       .select('*')
@@ -503,13 +647,19 @@ export const dataService = {
   },
 
   async updateGroceryItem(user, itemId, patch) {
-    const supabase = getSupabaseClient();
     const dbPatch = {};
-    if (patch.name !== undefined) dbPatch.name = String(patch.name).trim().slice(0, 100);
+    if (patch.name !== undefined) {
+      const name = String(patch.name).trim();
+      if (name.length < 1 || name.length > 100) {
+        throw new Error('Grocery item name must be between 1 and 100 characters.');
+      }
+      dbPatch.name = name;
+    }
     if (patch.quantity !== undefined) dbPatch.quantity = String(patch.quantity).trim().slice(0, 40);
     if (patch.aisle !== undefined) dbPatch.aisle = String(patch.aisle).trim().slice(0, 40);
     if (patch.checked !== undefined) dbPatch.checked = Boolean(patch.checked);
 
+    const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('grocery_items')
       .update(dbPatch)
@@ -551,17 +701,37 @@ export const dataService = {
   // Salary Allocation Snapshots (`public.allocations`)
   // ===========================================================================
   async saveAllocationSnapshot(user, snapshot) {
+    const month = Number(snapshot.month);
+    const year = Number(snapshot.year);
+    if (!Number.isInteger(month) || month < 1 || month > 12) {
+      throw new Error('Allocation month must be between 1 and 12.');
+    }
+    if (!Number.isInteger(year) || year < 2020 || year > 2100) {
+      throw new Error('Allocation year must be between 2020 and 2100.');
+    }
+    if (!VALID_FRAMEWORKS.includes(snapshot.framework)) {
+      throw new Error('Selected money strategy is not recognized.');
+    }
+    if (!validatePositiveAmount(snapshot.monthlySalary)) {
+      throw new Error('Monthly salary must be greater than 0 and up to 1,000,000,000.');
+    }
+    if (!validateNonNegativeAmount(snapshot.baseBalance ?? 0)) {
+      throw new Error('Base cash balance must be between 0 and 1,000,000,000.');
+    }
+    const currency = String(snapshot.currency || 'SGD').trim().toUpperCase().slice(0, 6);
+    if (currency.length < 2) throw new Error('Invalid currency code.');
+
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('allocations')
       .insert({
         user_id: user.uid,
-        month: snapshot.month,
-        year: snapshot.year,
-        currency: snapshot.currency || 'SGD',
+        month,
+        year,
+        currency,
         framework: snapshot.framework,
-        monthly_salary: snapshot.monthlySalary,
-        base_balance: snapshot.baseBalance,
+        monthly_salary: round2(snapshot.monthlySalary),
+        base_balance: round2(snapshot.baseBalance ?? 0),
         residency: snapshot.residency || {},
         tax_summary: snapshot.taxSummary || {},
         outflows: snapshot.outflows || {},

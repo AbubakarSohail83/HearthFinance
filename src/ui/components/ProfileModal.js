@@ -1,5 +1,5 @@
 import { CURRENCIES } from '../../config/constants.js';
-import { escapeHtml, getCurrencyMeta } from '../../utils/format.js';
+import { escapeHtml, getCurrencyMeta, validateNonNegativeAmount, withSubmitLock } from '../../utils/format.js';
 import { icon } from '../../utils/icons.js';
 import { store } from '../../state/store.js';
 
@@ -42,7 +42,7 @@ export function renderProfileModal(state) {
               <label for="prof-budget">Monthly Budget Goal</label>
               <div class="input-prefix-wrap">
                 <span class="input-prefix">${escapeHtml(curMeta.symbol)}</span>
-                <input class="input num" id="prof-budget" name="monthlyBudgetGoal" type="number" min="0" step="50" value="${escapeHtml(profile.monthlyBudgetGoal ?? 5200)}" required />
+                <input class="input num" id="prof-budget" name="monthlyBudgetGoal" type="number" min="0" max="1000000000" step="50" value="${escapeHtml(profile.monthlyBudgetGoal ?? 5200)}" required />
               </div>
             </div>
           </div>
@@ -85,16 +85,26 @@ export function bindProfileModalEvents(root) {
       const fd = new FormData(form);
       const displayName = String(fd.get('displayName') || '').trim();
       const currency = String(fd.get('currency') || 'SGD');
-      const monthlyBudgetGoal = Math.max(0, Number(fd.get('monthlyBudgetGoal') || 0));
+      const monthlyBudgetGoal = Number(fd.get('monthlyBudgetGoal'));
       const theme = String(fd.get('theme') || 'light');
 
-      if (!displayName) {
-        store.toast('Display name cannot be empty.', 'error');
+      if (!displayName || displayName.length > 80) {
+        store.toast('Display name must be between 1 and 80 characters.', 'error');
+        return;
+      }
+      if (!validateNonNegativeAmount(monthlyBudgetGoal)) {
+        store.toast('Monthly budget goal must be between 0 and 1,000,000,000.', 'error');
         return;
       }
 
-      await store.updateProfile({ displayName, currency, monthlyBudgetGoal, theme });
-      store.closeModal();
+      await withSubmitLock(form, async () => {
+        try {
+          await store.updateProfile({ displayName, currency, monthlyBudgetGoal, theme });
+          store.closeModal();
+        } catch (err) {
+          store.toast(err.message || 'Could not save preferences.', 'error');
+        }
+      });
     });
   }
 }
