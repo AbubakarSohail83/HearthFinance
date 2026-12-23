@@ -6,10 +6,10 @@ import {
   formatCurrency,
   formatDateShort,
   formatMonthLabel,
+  getActiveSalaryCycle,
   getCurrencyMeta,
-  getDaysElapsedInMonth,
-  getDaysInMonth,
-  getMonthKeyFromDate,
+  isDateInCycle,
+  isValidIsoDate,
   parseMonthKey,
   validateNonNegativeAmount,
   validatePositiveAmount,
@@ -21,6 +21,7 @@ import { calculateIncomeTax } from '../../utils/taxEngine.js';
 import { store } from '../../state/store.js';
 
 let editingBudgetGoal = false;
+let editingSalaryCycle = false;
 let topUpGoalId = null;
 
 function shiftMonth(monthKey, delta) {
@@ -50,7 +51,7 @@ export function renderDashboardPage(state) {
   const firstName = (profile.displayName || 'there').split(' ')[0];
   const activeTab = state.dashboardTab === 'wealth' ? 'wealth' : 'monthly';
   const monthKey = state.selectedMonth;
-  const monthLabel = formatMonthLabel(monthKey, 'long');
+  const cycle = getActiveSalaryCycle(profile, monthKey);
 
   return `
     <div class="page-header" style="margin-bottom:18px;">
@@ -59,7 +60,8 @@ export function renderDashboardPage(state) {
         <p class="page-subtitle">
           ${
             activeTab === 'monthly'
-              ? `Monthly cash flow, spending bandwidth, and remaining salary for ${escapeHtml(monthLabel)}.`
+              ? `Salary cycle: <strong>${escapeHtml(cycle.fullLabel)}</strong> (${cycle.totalDays} days)
+                 <button type="button" class="link-btn" id="dash-toggle-cycle-edit" style="margin-left:8px;font-size:0.84rem;">${editingSalaryCycle ? 'Close' : 'Edit cycle dates'}</button>`
               : 'What is sitting in your bank accounts and how close you are to your Short-Term and Long-Term goals.'
           }
         </p>
@@ -68,12 +70,12 @@ export function renderDashboardPage(state) {
         ${
           activeTab === 'monthly'
             ? `
-          <div class="month-switcher" aria-label="Select month">
-            <button type="button" class="btn btn-ghost btn-icon-sm" data-dash-month="-1" title="Previous month">
+          <div class="month-switcher" aria-label="Select salary cycle">
+            <button type="button" class="btn btn-ghost btn-icon-sm" data-dash-month="-1" title="Previous cycle">
               ${icon('chevronLeft', 16)}
             </button>
-            <span class="month-switcher-label">${escapeHtml(formatMonthLabel(monthKey, 'short'))}</span>
-            <button type="button" class="btn btn-ghost btn-icon-sm" data-dash-month="1" title="Next month">
+            <span class="month-switcher-label">${escapeHtml(cycle.payday === 1 && !cycle.isCustomRange ? formatMonthLabel(monthKey, 'short') : cycle.shortLabel)}</span>
+            <button type="button" class="btn btn-ghost btn-icon-sm" data-dash-month="1" title="Next cycle">
               ${icon('chevronRight', 16)}
             </button>
           </div>
@@ -133,7 +135,8 @@ function renderMonthlyPulseTab(state, profile, currency, monthKey) {
   });
   const takeHomeSalary = Math.max(0, taxSummary.monthlyTakeHome - pfEmp);
 
-  const monthExpenses = state.expenses.filter((e) => getMonthKeyFromDate(e.date) === monthKey);
+  const cycle = getActiveSalaryCycle(profile, monthKey);
+  const monthExpenses = state.expenses.filter((e) => isDateInCycle(e.date, cycle));
   const totalSpent = monthExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
   const budgetGoal = Math.max(0, Number(profile.monthlyBudgetGoal) || 0);
 
@@ -143,10 +146,9 @@ function renderMonthlyPulseTab(state, profile, currency, monthKey) {
   const budgetPct = budgetGoal > 0 ? (totalSpent / budgetGoal) * 100 : 0;
   const budgetTone = budgetPct >= 95 ? 'terracotta' : budgetPct >= 75 ? 'amber' : 'emerald';
 
-  const daysInMonth = getDaysInMonth(monthKey);
-  const daysElapsed = getDaysElapsedInMonth(monthKey);
-  const daysRemaining = Math.max(0, daysInMonth - daysElapsed);
-  const avgDaily = totalSpent / Math.max(1, daysElapsed);
+  const daysElapsed = Math.max(1, cycle.daysElapsed);
+  const daysRemaining = cycle.daysRemaining;
+  const avgDaily = totalSpent / daysElapsed;
   const safeDailyBudget = daysRemaining > 0 ? Math.max(0, budgetRemaining) / daysRemaining : 0;
 
   // Category spending & remaining bandwidth
@@ -176,6 +178,29 @@ function renderMonthlyPulseTab(state, profile, currency, monthKey) {
   const pendingWish = state.wishlist.filter((w) => w.status === 'pending').length;
 
   return `
+    ${
+      editingSalaryCycle
+        ? `
+      <form id="dash-cycle-form" class="card card-compact" style="margin-bottom:18px;">
+        <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
+          <div class="field" style="flex:1;min-width:170px;">
+            <label for="dc-start">Salary Month Starting Date ${tip('The first day of your pay cycle (for example, your payday like the 25th).')}</label>
+            <input class="input num" id="dc-start" name="startDate" type="date" value="${escapeHtml(cycle.startDate)}" required />
+          </div>
+          <div class="field" style="flex:1;min-width:170px;">
+            <label for="dc-end">Salary Month Ending Date ${tip('The last day of your pay cycle (for example, the 24th of the next month).')}</label>
+            <input class="input num" id="dc-end" name="endDate" type="date" value="${escapeHtml(cycle.endDate)}" required />
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="submit" class="btn btn-primary btn-sm">Save Cycle</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="dc-cancel">Cancel</button>
+          </div>
+        </div>
+      </form>
+    `
+        : ''
+    }
+
     ${
       grossSalary <= 0
         ? `
@@ -719,6 +744,36 @@ export function bindDashboardEvents(root, state) {
     });
   });
 
+  // Inline Salary Cycle Start/End Edit
+  root.querySelector('#dash-toggle-cycle-edit')?.addEventListener('click', () => {
+    editingSalaryCycle = !editingSalaryCycle;
+    store.notify('page');
+  });
+  root.querySelector('#dc-cancel')?.addEventListener('click', () => {
+    editingSalaryCycle = false;
+    store.notify('page');
+  });
+  root.querySelector('#dash-cycle-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const startDate = String(fd.get('startDate') || '');
+    const endDate = String(fd.get('endDate') || '');
+    if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate) || endDate < startDate) {
+      store.toast('Ending date must be on or after the starting date.', 'error');
+      return;
+    }
+    const payday = clamp(Number(startDate.slice(8, 10)) || 1, 1, 28);
+    await withSubmitLock(form, async () => {
+      try {
+        editingSalaryCycle = false;
+        await store.saveSalaryCycle({ payday, startDate, endDate });
+      } catch (err) {
+        store.toast(err.message || 'Could not save salary cycle dates.', 'error');
+      }
+    });
+  });
+
   // Inline Monthly Budget Target Edit
   root.querySelector('#dash-toggle-budget-edit')?.addEventListener('click', () => {
     editingBudgetGoal = !editingBudgetGoal;
@@ -749,7 +804,13 @@ export function bindDashboardEvents(root, state) {
   });
 
   root.querySelectorAll('[data-cat-filter]').forEach((card) => {
-    const go = () => store.navigate('expenses', { expenseCategoryId: card.getAttribute('data-cat-filter') });
+    const cycle = getActiveSalaryCycle(state.profile || {}, state.selectedMonth);
+    const useCycleFilter = cycle.payday !== 1 || cycle.isCustomRange;
+    const go = () =>
+      store.navigate('expenses', {
+        expenseCategoryId: card.getAttribute('data-cat-filter'),
+        expenseMonthFilter: useCycleFilter ? 'salary_cycle' : state.selectedMonth,
+      });
     card.addEventListener('click', go);
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {

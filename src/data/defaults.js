@@ -20,6 +20,11 @@ export function buildDefaultUserProfile({ userId, displayName, email, currency =
     allocatorDraft: {
       monthlySalary: 0,
       baseBalance: 0,
+      salaryCycle: {
+        payday: 1,
+        startDate: '',
+        endDate: '',
+      },
       countryCode: 'SG',
       arrivalDate: '',
       visaType: 'Employment Pass / Work Visa',

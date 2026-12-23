@@ -107,7 +107,7 @@ class AppStore {
       patch.expenseFilters = {
         ...this.state.expenseFilters,
         categoryId: options.expenseCategoryId,
-        month: this.state.selectedMonth,
+        month: options.expenseMonthFilter || this.state.selectedMonth,
       };
     }
     if (options.allocatorStep) {
@@ -279,7 +279,23 @@ class AppStore {
     return updated;
   }
 
-  // Bank Accounts & Categorized Goals (persisted cleanly in profile.allocatorDraft)
+  // Bank Accounts, Salary Cycle & Categorized Goals (persisted cleanly in profile.allocatorDraft)
+  async saveSalaryCycle(salaryCycle) {
+    const profile = this.state.profile || {};
+    const draft = profile.allocatorDraft || {};
+    await this.updateProfile(
+      {
+        allocatorDraft: {
+          ...draft,
+          salaryCycle,
+        },
+      },
+      true
+    );
+    this.notify('page');
+    this.toast('Salary month dates updated.');
+  }
+
   async saveBankAccounts(bankAccounts) {
     const profile = this.state.profile || {};
     const draft = profile.allocatorDraft || {};

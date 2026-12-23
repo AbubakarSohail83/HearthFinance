@@ -4,10 +4,12 @@ import {
   formatCurrency,
   formatDateReadable,
   formatMonthLabel,
+  getActiveSalaryCycle,
   getCurrencyMeta,
   getMonthKeyFromDate,
   getRecentMonthKeys,
   getTodayIso,
+  isDateInCycle,
   isValidIsoDate,
   validatePositiveAmount,
   withSubmitLock,
@@ -20,10 +22,15 @@ function getFilteredExpenses(state) {
   const catMap = new Map(state.categories.map((c) => [c.id, c]));
   const filters = state.expenseFilters;
   const query = (filters.search || '').trim().toLowerCase();
+  const activeCycle = getActiveSalaryCycle(state.profile || {}, state.selectedMonth);
 
   return state.expenses
     .filter((exp) => {
-      if (filters.month !== 'all' && getMonthKeyFromDate(exp.date) !== filters.month) return false;
+      if (filters.month === 'salary_cycle') {
+        if (!isDateInCycle(exp.date, activeCycle)) return false;
+      } else if (filters.month !== 'all' && getMonthKeyFromDate(exp.date) !== filters.month) {
+        return false;
+      }
       if (filters.categoryId !== 'all' && exp.categoryId !== filters.categoryId) return false;
       if (filters.paymentMethod !== 'all' && exp.paymentMethod !== filters.paymentMethod) return false;
       if (query) {
@@ -134,6 +141,7 @@ export function renderExpensesPage(state) {
   const categories = state.categories.filter((c) => c.type !== 'income');
   const filters = state.expenseFilters;
 
+  const activeCycle = getActiveSalaryCycle(state.profile || {}, state.selectedMonth);
   const monthSet = new Set(getRecentMonthKeys(6));
   state.expenses.forEach((e) => monthSet.add(getMonthKeyFromDate(e.date)));
   const availableMonths = [...monthSet].sort((a, b) => (a < b ? 1 : -1));
@@ -215,7 +223,8 @@ export function renderExpensesPage(state) {
           <input class="input" id="exp-search-input" type="search" placeholder="Search notes, categories, or payment methods..." value="${escapeHtml(filters.search)}" />
         </div>
 
-        <select class="select" id="exp-month-filter" style="width:auto;min-width:155px;" aria-label="Filter by month">
+        <select class="select" id="exp-month-filter" style="width:auto;min-width:175px;" aria-label="Filter by period">
+          <option value="salary_cycle" ${filters.month === 'salary_cycle' ? 'selected' : ''}>Salary Cycle (${escapeHtml(activeCycle.shortLabel)})</option>
           <option value="all" ${filters.month === 'all' ? 'selected' : ''}>All Months</option>
           ${availableMonths
             .map(
@@ -333,7 +342,11 @@ export function bindExpensesEvents(root, state) {
           await store.addExpense({ amount, categoryId, date, paymentMethod, note });
           store.toast('Expense added to your ledger.');
           const loggedMonth = getMonthKeyFromDate(date);
-          if (state.expenseFilters.month !== 'all' && state.expenseFilters.month !== loggedMonth) {
+          if (
+            state.expenseFilters.month !== 'all' &&
+            state.expenseFilters.month !== 'salary_cycle' &&
+            state.expenseFilters.month !== loggedMonth
+          ) {
             store.setState(
               {
                 expenseFilters: { ...store.state.expenseFilters, month: loggedMonth },

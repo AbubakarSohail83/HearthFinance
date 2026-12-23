@@ -7,12 +7,16 @@ import {
 import { normalizeGoalsList } from '../../data/defaults.js';
 import {
   clamp,
+  computePaydayCycleDates,
   escapeHtml,
   findCategoryBySlug,
   formatCurrency,
   formatMonthLabel,
+  getActiveSalaryCycle,
   getCurrencyMeta,
   getMonthKeyFromDate,
+  getTodayIso,
+  isValidIsoDate,
   parseMonthKey,
   validateNonNegativeAmount,
   validatePositiveAmount,
@@ -35,11 +39,17 @@ function ensureDraft(profile) {
   const saved = profile?.allocatorDraft || {};
   const fw = saved.framework || 'baby-steps';
   const fwDefaults = getFrameworkMeta(fw).defaultWeights;
+  const activeCycle = getActiveSalaryCycle(profile);
 
   draftState = {
     _uid: profile?.userId || 'user',
     monthlySalary: Number(saved.monthlySalary ?? profile?.monthlySalary ?? 0),
     baseBalance: Number(saved.baseBalance ?? profile?.baseBalance ?? 0),
+    salaryCycle: {
+      payday: activeCycle.payday,
+      startDate: saved.salaryCycle?.startDate || activeCycle.startDate,
+      endDate: saved.salaryCycle?.endDate || activeCycle.endDate,
+    },
     countryCode: saved.countryCode || profile?.residency?.countryCode || 'SG',
     arrivalDate: saved.arrivalDate || profile?.residency?.arrivalDate || '',
     visaType: saved.visaType || profile?.residency?.visaType || VISA_TYPES[0],
@@ -367,15 +377,19 @@ export function renderAllocatorPage(state) {
 // STEP 1: Income & Base Balance
 // =============================================================================
 function renderStep1(draft, currency, curMeta, plan) {
+  const sc = draft.salaryCycle || { payday: 1, startDate: '', endDate: '' };
+  const previewCycle = getActiveSalaryCycle({ allocatorDraft: { salaryCycle: sc } });
+  const dateInvalid = isValidIsoDate(sc.startDate) && isValidIsoDate(sc.endDate) && sc.endDate < sc.startDate;
+
   return `
     <div>
       <span class="section-label">Step 1 of 5 &bull; Top of the Funnel</span>
       <h2 class="section-title" style="font-size:1.5rem;margin-top:4px;">What Comes In Every Month?</h2>
       <p class="secondary" style="font-size:0.88rem;margin-top:4px;margin-bottom:22px;">
-        Enter your monthly salary before tax and how much liquid cash you currently hold in your bank accounts.
+        Enter your monthly salary before tax, your salary month start &amp; end dates, and how much liquid cash you currently hold.
       </p>
 
-      <div class="form-grid-2">
+      <div class="form-grid-2" style="margin-bottom:18px;">
         <div class="field">
           <label for="al-salary">
             Monthly Gross Salary (${escapeHtml(currency)}) ${tip('Your total monthly paycheck before income tax or provident fund deductions.')}
@@ -399,7 +413,49 @@ function renderStep1(draft, currency, curMeta, plan) {
         </div>
       </div>
 
-      <div class="alert-box alert-emerald" style="margin-top:20px;">
+      <!-- Salary Month Start & End Dates -->
+      <div class="card-tinted" style="margin-bottom:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <span class="section-label">
+            Salary Month Start &amp; End Date ${tip('If you get paid on the 25th instead of the 1st, set your cycle to 25th → 24th so your Dashboard monthly budget and leftover salary match your real payday!')}
+          </span>
+          <span class="badge ${dateInvalid ? 'badge-terracotta' : 'badge-emerald'} num" data-live="cycleSummary">
+            ${dateInvalid ? 'End date must be after start date' : `${previewCycle.totalDays} days · ${previewCycle.shortLabel}`}
+          </span>
+        </div>
+
+        <div class="preset-strip" style="margin-bottom:12px;">
+          ${[
+            { day: 1, label: '1st – End of Month' },
+            { day: 15, label: '15th – 14th' },
+            { day: 25, label: '25th – 24th' },
+            { day: 28, label: '28th – 27th' },
+          ]
+            .map(
+              (p) => `
+            <button type="button" class="preset-chip ${Number(sc.payday) === p.day ? 'active' : ''}" data-payday-preset="${p.day}" style="${
+                Number(sc.payday) === p.day ? 'border-style:solid;border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);' : ''
+              }">
+              Payday: ${p.label}
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="al-cycle-start">Salary Month Starting Date</label>
+            <input class="input num" id="al-cycle-start" data-cycle-field="startDate" type="date" value="${escapeHtml(sc.startDate)}" />
+          </div>
+          <div class="field">
+            <label for="al-cycle-end">Salary Month Ending Date</label>
+            <input class="input num" id="al-cycle-end" data-cycle-field="endDate" type="date" value="${escapeHtml(sc.endDate)}" />
+          </div>
+        </div>
+      </div>
+
+      <div class="alert-box alert-emerald">
         ${icon('info', 18)}
         <div>
           <strong>New to budgeting?</strong> Don't worry about exact cents—rough monthly numbers are plenty to build a clear, stress-free money plan. You can tweak everything anytime.
@@ -1057,6 +1113,33 @@ export function bindAllocatorEvents(root, state) {
     });
   });
 
+  // Payday shortcut chips & Salary Cycle Start/End Date inputs
+  root.querySelectorAll('[data-payday-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const payday = Number(btn.getAttribute('data-payday-preset')) || 1;
+      const computed = computePaydayCycleDates(getTodayIso().slice(0, 7), payday);
+      draft.salaryCycle = {
+        payday,
+        startDate: computed.startDate,
+        endDate: computed.endDate,
+      };
+      store.notify('page');
+    });
+  });
+
+  root.querySelectorAll('[data-cycle-field]').forEach((el) => {
+    const field = el.getAttribute('data-cycle-field');
+    el.addEventListener('change', () => {
+      draft.salaryCycle = draft.salaryCycle || { payday: 1, startDate: '', endDate: '' };
+      draft.salaryCycle[field] = el.value;
+      if (field === 'startDate' && isValidIsoDate(el.value)) {
+        const dayNum = clamp(Number(el.value.slice(8, 10)) || 1, 1, 28);
+        draft.salaryCycle.payday = dayNum;
+      }
+      store.notify('page');
+    });
+  });
+
   // Scalar inputs: smooth zero-lag in-place updates for typing, instant rerender for select/date
   root.querySelectorAll('[data-alloc-field]').forEach((el) => {
     const field = el.getAttribute('data-alloc-field');
@@ -1273,6 +1356,11 @@ export function bindAllocatorEvents(root, state) {
       store.toast('Base cash balance must be between 0 and 1,000,000,000.', 'error');
       return;
     }
+    const sc = draft.salaryCycle || {};
+    if (sc.startDate && sc.endDate && (!isValidIsoDate(sc.startDate) || !isValidIsoDate(sc.endDate) || sc.endDate < sc.startDate)) {
+      store.toast('Salary month ending date must be on or after the starting date (Step 1).', 'error');
+      return;
+    }
     const { utilities, pfEmployee, pfEmployer, taxSummary, plan } = computeLiveModel(draft);
     const { year, month } = parseMonthKey(state.selectedMonth);
     const cur = state.profile?.currency || taxSummary.country.currency || 'SGD';
@@ -1312,6 +1400,7 @@ export function bindAllocatorEvents(root, state) {
             remittance: draft.remittance,
             pfEmployee,
             pfEmployer,
+            salaryCycle: { ...(draft.salaryCycle || {}) },
           },
           goals: {
             emergencyMonthsTarget: draft.emergencyMonthsTarget,

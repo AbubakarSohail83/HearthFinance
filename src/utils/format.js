@@ -231,6 +231,111 @@ export function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
 }
 
+// =============================================================================
+// Salary Month / Pay Cycle Helpers (Start Date -> End Date)
+// =============================================================================
+
+function toIsoDate(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseIsoParts(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+/**
+ * Computes Start & End ISO dates for a given anchor month (`YYYY-MM`) and payday (`1..28`).
+ * - payday === 1  -> 1st to last day of anchor month (e.g. 2026-12-01 -> 2026-12-31)
+ * - payday > 1    -> payday of previous month to (payday - 1) of anchor month
+ *                    (e.g. payday 25 in Dec 2026 -> 2026-11-25 -> 2026-12-24)
+ */
+export function computePaydayCycleDates(anchorMonthKey, payday = 1) {
+  const { year, month } = parseMonthKey(anchorMonthKey);
+  const safeDay = clamp(Math.round(Number(payday) || 1), 1, 28);
+
+  if (safeDay === 1) {
+    const start = new Date(year, month - 1, 1);
+    const end = new Date(year, month, 0);
+    return { startDate: toIsoDate(start), endDate: toIsoDate(end) };
+  }
+
+  const start = new Date(year, month - 2, safeDay);
+  const end = new Date(year, month - 1, safeDay - 1);
+  return { startDate: toIsoDate(start), endDate: toIsoDate(end) };
+}
+
+/**
+ * Resolves the active Salary Cycle (`startDate`, `endDate`, day counts & labels)
+ * for the selected month. Supports both custom explicit Start/End dates (for the
+ * current cycle) and recurring payday cycles when browsing other months.
+ */
+export function getActiveSalaryCycle(profile = {}, anchorMonthKey = null) {
+  const todayIso = getTodayIso();
+  const currentMonthKey = todayIso.slice(0, 7);
+  const targetMonth = anchorMonthKey || currentMonthKey;
+  const saved = profile?.allocatorDraft?.salaryCycle || {};
+  const payday = clamp(Math.round(Number(saved.payday) || 1), 1, 28);
+
+  let startDate;
+  let endDate;
+  let isCustomRange = false;
+
+  if (
+    targetMonth === currentMonthKey &&
+    isValidIsoDate(saved.startDate) &&
+    isValidIsoDate(saved.endDate) &&
+    saved.endDate >= saved.startDate
+  ) {
+    startDate = saved.startDate;
+    endDate = saved.endDate;
+    isCustomRange = true;
+  } else {
+    const computed = computePaydayCycleDates(targetMonth, payday);
+    startDate = computed.startDate;
+    endDate = computed.endDate;
+  }
+
+  const startObj = parseIsoParts(startDate);
+  const endObj = parseIsoParts(endDate);
+  const todayObj = parseIsoParts(todayIso);
+  const msPerDay = 86_400_000;
+
+  const totalDays = Math.max(1, Math.round((endObj - startObj) / msPerDay) + 1);
+  let daysElapsed;
+  if (todayIso < startDate) {
+    daysElapsed = 0;
+  } else if (todayIso > endDate) {
+    daysElapsed = totalDays;
+  } else {
+    daysElapsed = Math.max(1, Math.round((todayObj - startObj) / msPerDay) + 1);
+  }
+  const daysRemaining = Math.max(0, totalDays - daysElapsed);
+
+  const shortLabel = `${formatDateShort(startDate)} – ${formatDateShort(endDate)}`;
+  const fullLabel = `${formatDateShort(startDate)} – ${formatDateReadable(endDate)}`;
+
+  return {
+    startDate,
+    endDate,
+    payday,
+    isCustomRange,
+    totalDays,
+    daysElapsed,
+    daysRemaining,
+    shortLabel,
+    fullLabel,
+  };
+}
+
+export function isDateInCycle(isoDate, cycle) {
+  if (!isoDate || !cycle?.startDate || !cycle?.endDate) return false;
+  return isoDate >= cycle.startDate && isoDate <= cycle.endDate;
+}
+
 /**
  * Resolves a default category cleanly by its stable `slug` (or fallback name).
  */

@@ -1,5 +1,13 @@
 import { CURRENCIES } from '../../config/constants.js';
-import { escapeHtml, getCurrencyMeta, validateNonNegativeAmount, withSubmitLock } from '../../utils/format.js';
+import {
+  clamp,
+  escapeHtml,
+  getActiveSalaryCycle,
+  getCurrencyMeta,
+  isValidIsoDate,
+  validateNonNegativeAmount,
+  withSubmitLock,
+} from '../../utils/format.js';
 import { icon } from '../../utils/icons.js';
 import { store } from '../../state/store.js';
 
@@ -7,6 +15,7 @@ export function renderProfileModal(state) {
   const profile = state.profile || {};
   const currency = profile.currency || 'SGD';
   const curMeta = getCurrencyMeta(currency);
+  const activeCycle = getActiveSalaryCycle(profile);
 
   return `
     <div class="modal-backdrop" data-modal-backdrop="true">
@@ -44,6 +53,17 @@ export function renderProfileModal(state) {
                 <span class="input-prefix">${escapeHtml(curMeta.symbol)}</span>
                 <input class="input num" id="prof-budget" name="monthlyBudgetGoal" type="number" min="0" max="1000000000" step="50" value="${escapeHtml(profile.monthlyBudgetGoal ?? 5200)}" required />
               </div>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field">
+              <label for="prof-cycle-start">Salary Month Start Date</label>
+              <input class="input num" id="prof-cycle-start" name="cycleStart" type="date" value="${escapeHtml(activeCycle.startDate)}" required />
+            </div>
+            <div class="field">
+              <label for="prof-cycle-end">Salary Month End Date</label>
+              <input class="input num" id="prof-cycle-end" name="cycleEnd" type="date" value="${escapeHtml(activeCycle.endDate)}" required />
             </div>
           </div>
 
@@ -87,6 +107,8 @@ export function bindProfileModalEvents(root) {
       const currency = String(fd.get('currency') || 'SGD');
       const monthlyBudgetGoal = Number(fd.get('monthlyBudgetGoal'));
       const theme = String(fd.get('theme') || 'light');
+      const cycleStart = String(fd.get('cycleStart') || '');
+      const cycleEnd = String(fd.get('cycleEnd') || '');
 
       if (!displayName || displayName.length > 80) {
         store.toast('Display name must be between 1 and 80 characters.', 'error');
@@ -96,10 +118,26 @@ export function bindProfileModalEvents(root) {
         store.toast('Monthly budget goal must be between 0 and 1,000,000,000.', 'error');
         return;
       }
+      if (!isValidIsoDate(cycleStart) || !isValidIsoDate(cycleEnd) || cycleEnd < cycleStart) {
+        store.toast('Salary month end date must be on or after the start date.', 'error');
+        return;
+      }
+
+      const existingDraft = store.state.profile?.allocatorDraft || {};
+      const payday = clamp(Number(cycleStart.slice(8, 10)) || 1, 1, 28);
 
       await withSubmitLock(form, async () => {
         try {
-          await store.updateProfile({ displayName, currency, monthlyBudgetGoal, theme });
+          await store.updateProfile({
+            displayName,
+            currency,
+            monthlyBudgetGoal,
+            theme,
+            allocatorDraft: {
+              ...existingDraft,
+              salaryCycle: { payday, startDate: cycleStart, endDate: cycleEnd },
+            },
+          });
           store.closeModal();
         } catch (err) {
           store.toast(err.message || 'Could not save preferences.', 'error');
