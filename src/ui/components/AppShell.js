@@ -26,7 +26,6 @@ function getInitials(name = 'U') {
 }
 
 export function renderAppShell(state, pageMarkup) {
-  const isLive = authService.isLiveMode() && !state.user?.isDemo;
   const isDark = state.theme === 'dark';
   const displayName = state.profile?.displayName || state.user?.displayName || 'Member';
   const email = state.profile?.email || state.user?.email || '';
@@ -78,12 +77,10 @@ export function renderAppShell(state, pageMarkup) {
         </nav>
 
         <div class="sidebar-footer">
-          <div class="mode-pill" title="${
-            isLive ? 'Synced live with Supabase Postgres (RLS enabled)' : 'Local browser sandbox with sample SGD data'
-          }">
+          <div class="mode-pill" title="Your financial records are isolated by per-user Row-Level Security">
             <span style="display:flex;align-items:center;gap:7px;">
-              <span class="mode-dot ${isLive ? 'live' : ''}"></span>
-              ${isLive ? 'Supabase Live' : 'Local Demo Mode'}
+              ${icon('lock', 13)}
+              <span>Private Ledger</span>
             </span>
             <span class="num" style="color:var(--ink-muted);">${escapeHtml(state.profile?.currency || 'SGD')}</span>
           </div>

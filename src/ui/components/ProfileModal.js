@@ -1,12 +1,10 @@
 import { CURRENCIES } from '../../config/constants.js';
-import { authService } from '../../services/authService.js';
 import { escapeHtml, getCurrencyMeta } from '../../utils/format.js';
 import { icon } from '../../utils/icons.js';
 import { store } from '../../state/store.js';
 
 export function renderProfileModal(state) {
   const profile = state.profile || {};
-  const isLive = authService.isLiveMode() && !state.user?.isDemo;
   const currency = profile.currency || 'SGD';
   const curMeta = getCurrencyMeta(currency);
 
@@ -17,7 +15,7 @@ export function renderProfileModal(state) {
           <div>
             <h2 class="modal-title" id="profile-modal-title">Profile &amp; Workspace Preferences</h2>
             <p class="secondary" style="font-size:0.85rem;margin-top:3px;">
-              Changes sync to your user profile in Supabase Postgres.
+              Changes sync securely to your private account profile.
             </p>
           </div>
           <button type="button" class="btn btn-ghost btn-icon-sm" data-action="close-modal" aria-label="Close">
@@ -44,7 +42,7 @@ export function renderProfileModal(state) {
               <label for="prof-budget">Monthly Budget Goal</label>
               <div class="input-prefix-wrap">
                 <span class="input-prefix">${escapeHtml(curMeta.symbol)}</span>
-                <input class="input num" id="prof-budget" name="monthlyBudgetGoal" type="number" min="0" step="50" value="${escapeHtml(profile.monthlyBudgetGoal ?? 5400)}" required />
+                <input class="input num" id="prof-budget" name="monthlyBudgetGoal" type="number" min="0" step="50" value="${escapeHtml(profile.monthlyBudgetGoal ?? 5200)}" required />
               </div>
             </div>
           </div>
@@ -59,25 +57,14 @@ export function renderProfileModal(state) {
 
           <div class="card-tinted">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-              <strong style="font-size:0.84rem;">Storage Backend</strong>
-              <span class="badge ${isLive ? 'badge-emerald' : 'badge-amber'}">${isLive ? 'Supabase Postgres Live' : 'Local Demo Sandbox'}</span>
+              <strong style="font-size:0.84rem;display:inline-flex;align-items:center;gap:6px;">
+                ${icon('lock', 14)} Account Isolation
+              </strong>
+              <span class="badge badge-emerald">Encrypted &amp; Private</span>
             </div>
             <p style="font-size:0.8rem;color:var(--ink-secondary);line-height:1.5;">
-              ${
-                isLive
-                  ? 'Connected live to Supabase Authentication & PostgreSQL with strict per-user Row-Level Security.'
-                  : 'Currently viewing local SGD sample data in your browser. Sign out and create or log in with a real account to save to your live Supabase database.'
-              }
+              Your budgets, daily expenses, wishlists, grocery lists, and tax plans are strictly scoped to your authenticated user ID via database Row-Level Security.
             </p>
-            ${
-              !isLive && state.user?.isDemo
-                ? `<div style="margin-top:12px;">
-                    <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-demo">
-                      ${icon('refresh', 14)} <span>Restore Sample Demo Data</span>
-                    </button>
-                  </div>`
-                : ''
-            }
           </div>
 
           <div class="modal-footer">
@@ -107,14 +94,6 @@ export function bindProfileModalEvents(root) {
       }
 
       await store.updateProfile({ displayName, currency, monthlyBudgetGoal, theme });
-      store.closeModal();
-    });
-  }
-
-  const resetBtn = root.querySelector('#btn-reset-demo');
-  if (resetBtn) {
-    resetBtn.addEventListener('click', async () => {
-      await store.resetDemoWorkspace();
       store.closeModal();
     });
   }

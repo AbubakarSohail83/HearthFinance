@@ -193,8 +193,7 @@ export function clamp(val, min, max) {
 }
 
 /**
- * Resolves a default category regardless of whether its primary key is
- * a Postgres UUID (with `slug`) or a local demo ID (`cat_food`).
+ * Resolves a default category cleanly by its stable `slug` (or fallback name).
  */
 export function findCategoryBySlug(categories = [], slug, fallbackName = '') {
   if (!Array.isArray(categories)) return null;

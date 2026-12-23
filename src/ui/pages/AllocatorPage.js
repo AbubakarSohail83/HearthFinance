@@ -24,34 +24,32 @@ function ensureDraft(profile) {
   if (draftState && draftState._uid === profile?.userId) return draftState;
   const saved = profile?.allocatorDraft || {};
   draftState = {
-    _uid: profile?.userId || 'local',
-    monthlySalary: Number(saved.monthlySalary ?? profile?.monthlySalary ?? 9000),
-    baseBalance: Number(saved.baseBalance ?? profile?.baseBalance ?? 22000),
+    _uid: profile?.userId || 'user',
+    monthlySalary: Number(saved.monthlySalary ?? profile?.monthlySalary ?? 0),
+    baseBalance: Number(saved.baseBalance ?? profile?.baseBalance ?? 0),
     countryCode: saved.countryCode || profile?.residency?.countryCode || 'SG',
-    arrivalDate: saved.arrivalDate || profile?.residency?.arrivalDate || '2025-03-10',
+    arrivalDate: saved.arrivalDate || profile?.residency?.arrivalDate || '',
     visaType: saved.visaType || profile?.residency?.visaType || VISA_TYPES[0],
     customTaxRate: Number(saved.customTaxRate ?? 15),
     applyThirtyPercentRuling: Boolean(saved.applyThirtyPercentRuling),
     utilitiesBreakdown: {
-      electricity: Number(saved.utilitiesBreakdown?.electricity ?? 115),
-      water: Number(saved.utilitiesBreakdown?.water ?? 32),
-      internet: Number(saved.utilitiesBreakdown?.internet ?? 52),
-      phone: Number(saved.utilitiesBreakdown?.phone ?? 35),
+      electricity: Number(saved.utilitiesBreakdown?.electricity ?? 0),
+      water: Number(saved.utilitiesBreakdown?.water ?? 0),
+      internet: Number(saved.utilitiesBreakdown?.internet ?? 0),
+      phone: Number(saved.utilitiesBreakdown?.phone ?? 0),
     },
-    rent: Number(saved.rent ?? 2200),
-    food: Number(saved.food ?? 880),
-    homeMisc: Number(saved.homeMisc ?? 320),
-    remittance: Number(saved.remittance ?? 1200),
-    pfEmployeePct: Number(saved.pfEmployeePct ?? 5),
-    pfEmployerPct: Number(saved.pfEmployerPct ?? 5),
+    rent: Number(saved.rent ?? 0),
+    food: Number(saved.food ?? 0),
+    homeMisc: Number(saved.homeMisc ?? 0),
+    remittance: Number(saved.remittance ?? 0),
+    pfEmployeePct: Number(saved.pfEmployeePct ?? 0),
+    pfEmployerPct: Number(saved.pfEmployerPct ?? 0),
     framework: saved.framework || 'baby-steps',
     emergencyMonthsTarget: Number(saved.emergencyMonthsTarget ?? 6),
     shortTermGoals: Array.isArray(saved.shortTermGoals)
       ? saved.shortTermGoals.map((g) => ({ ...g }))
-      : [
-          { id: 'stg_1', name: 'Annual Flight Home', targetAmount: 2400, months: 8 },
-        ],
-    longTermGoals: Array.isArray(saved.longTermGoals) ? [...saved.longTermGoals] : ['index-funds', 'property'],
+      : [],
+    longTermGoals: Array.isArray(saved.longTermGoals) ? [...saved.longTermGoals] : ['index-funds'],
   };
   return draftState;
 }
@@ -971,51 +969,59 @@ export function bindAllocatorEvents(root, state) {
 
   // Save Allocation Snapshot
   root.querySelector('#alloc-save-snapshot')?.addEventListener('click', async () => {
+    if (!draft.monthlySalary || Number(draft.monthlySalary) <= 0) {
+      store.toast('Enter your Monthly Gross Salary in Step 1 before saving a snapshot.', 'error');
+      return;
+    }
     const { utilities, pfEmployee, pfEmployer, taxSummary, plan } = computeLiveModel(draft);
     const { year, month } = parseMonthKey(state.selectedMonth);
     const currency = state.profile?.currency || taxSummary.country.currency || 'SGD';
 
-    persistDraftQuietly();
-    await store.saveAllocation({
-      month,
-      year,
-      currency,
-      framework: draft.framework,
-      monthlySalary: draft.monthlySalary,
-      baseBalance: draft.baseBalance,
-      residency: {
-        countryCode: draft.countryCode,
-        countryName: taxSummary.country.name,
-        arrivalDate: draft.arrivalDate,
-        visaType: draft.visaType,
-        daysInTaxYear: taxSummary.residency.daysInTaxYearToDate,
-        isTaxResident: taxSummary.residency.isTaxResident,
-      },
-      taxSummary: {
-        monthlyTax: taxSummary.monthlyTax,
-        annualTax: taxSummary.annualTax,
-        effectiveRate: taxSummary.effectiveRate,
-        marginalRate: taxSummary.marginalRate,
-        monthlyTakeHome: taxSummary.monthlyTakeHome,
-        statusLabel: taxSummary.statusLabel,
-      },
-      outflows: {
-        utilities,
-        utilitiesBreakdown: { ...draft.utilitiesBreakdown },
-        rent: draft.rent,
-        food: draft.food,
-        homeMisc: draft.homeMisc,
-        remittance: draft.remittance,
-        pfEmployee,
-        pfEmployer,
-      },
-      goals: {
-        emergencyMonthsTarget: draft.emergencyMonthsTarget,
-        shortTermGoals: draft.shortTermGoals.map((g) => ({ ...g })),
-        longTermGoals: [...draft.longTermGoals],
-      },
-      buckets: plan.buckets,
-    });
+    try {
+      persistDraftQuietly();
+      await store.saveAllocation({
+        month,
+        year,
+        currency,
+        framework: draft.framework,
+        monthlySalary: draft.monthlySalary,
+        baseBalance: draft.baseBalance,
+        residency: {
+          countryCode: draft.countryCode,
+          countryName: taxSummary.country.name,
+          arrivalDate: draft.arrivalDate,
+          visaType: draft.visaType,
+          daysInTaxYear: taxSummary.residency.daysInTaxYearToDate,
+          isTaxResident: taxSummary.residency.isTaxResident,
+        },
+        taxSummary: {
+          monthlyTax: taxSummary.monthlyTax,
+          annualTax: taxSummary.annualTax,
+          effectiveRate: taxSummary.effectiveRate,
+          marginalRate: taxSummary.marginalRate,
+          monthlyTakeHome: taxSummary.monthlyTakeHome,
+          statusLabel: taxSummary.statusLabel,
+        },
+        outflows: {
+          utilities,
+          utilitiesBreakdown: { ...draft.utilitiesBreakdown },
+          rent: draft.rent,
+          food: draft.food,
+          homeMisc: draft.homeMisc,
+          remittance: draft.remittance,
+          pfEmployee,
+          pfEmployer,
+        },
+        goals: {
+          emergencyMonthsTarget: draft.emergencyMonthsTarget,
+          shortTermGoals: draft.shortTermGoals.map((g) => ({ ...g })),
+          longTermGoals: [...draft.longTermGoals],
+        },
+        buckets: plan.buckets,
+      });
+    } catch (err) {
+      store.toast(err.message || 'Could not save allocation snapshot.', 'error');
+    }
   });
 
   // Delete saved snapshot

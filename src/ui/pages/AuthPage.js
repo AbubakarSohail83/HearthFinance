@@ -18,9 +18,9 @@ export function resetAuthView() {
 }
 
 export function renderAuthPage(state) {
-  const isLive = authService.isLiveMode();
   const isDark = state.theme === 'dark';
   const isRecovery = Boolean(state.passwordRecovery);
+  const configError = state.configError || '';
 
   const heading = isRecovery
     ? 'Choose a new password'
@@ -37,10 +37,10 @@ export function renderAuthPage(state) {
     : authMode === 'confirm-sent'
     ? `We sent a confirmation link to ${pendingConfirmEmail}. Click the link in your email to activate your account, then sign in.`
     : authMode === 'signup'
-    ? 'Start tracking daily expenses, groceries, remittances, and tax-aware salary splits.'
+    ? 'Track daily expenses, groceries, remittances, and tax-aware salary splits in one private workspace.'
     : authMode === 'reset'
     ? 'Enter your email address and we will send a password recovery link.'
-    : 'Sign in to access your protected budgeting and wealth workspace.';
+    : 'Sign in to access your personal budgeting and wealth workspace.';
 
   return `
     <div class="auth-layout">
@@ -64,22 +64,22 @@ export function renderAuthPage(state) {
           <div class="auth-preview-card">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
               <span style="font-size:0.75rem;letter-spacing:0.08em;text-transform:uppercase;color:rgba(244,239,230,0.65);font-weight:600;">
-                Sample Singapore Expat Split
+                Purposeful Cash-Flow Architecture
               </span>
               <span class="badge" style="background:rgba(62,165,128,0.22);color:#9EE0C5;">Zero-Based Plan</span>
             </div>
             <div class="auth-preview-grid">
               <div class="auth-preview-stat">
-                <span>Monthly Salary</span>
-                <strong class="num">S$ 9,000</strong>
+                <span>Tax Planning</span>
+                <strong>183-Day Rules</strong>
               </div>
               <div class="auth-preview-stat">
-                <span>Est. Take-Home</span>
-                <strong class="num" style="color:#9EE0C5;">S$ 8,452</strong>
+                <span>Daily Tracking</span>
+                <strong style="color:#9EE0C5;">Food &amp; Home</strong>
               </div>
               <div class="auth-preview-stat">
-                <span>Locked PF + Match</span>
-                <strong class="num" style="color:#E4B66D;">S$ 900/mo</strong>
+                <span>Long-Term</span>
+                <strong style="color:#E4B66D;">PF + Investing</strong>
               </div>
             </div>
           </div>
@@ -87,16 +87,12 @@ export function renderAuthPage(state) {
 
         <div class="auth-editorial-inner" style="display:flex;align-items:center;gap:10px;font-size:0.8rem;color:rgba(244,239,230,0.62);margin-top:36px;">
           ${icon('lock', 15)}
-          <span>Strict per-user Supabase Postgres RLS &bull; Private by architecture</span>
+          <span>Strict per-user Row-Level Security &bull; Private by architecture</span>
         </div>
       </section>
 
       <section class="auth-form-pane">
         <div class="auth-top-controls">
-          <span class="badge ${isLive ? 'badge-emerald' : 'badge-amber'}">
-            <span class="mode-dot ${isLive ? 'live' : ''}"></span>
-            ${isLive ? 'Supabase Live' : 'Local Demo Mode'}
-          </span>
           <button type="button" class="btn btn-secondary btn-icon" data-action="toggle-theme" title="Toggle theme" aria-label="Toggle Light or Dark mode">
             ${icon(isDark ? 'sun' : 'moon', 17)}
           </button>
@@ -105,6 +101,15 @@ export function renderAuthPage(state) {
         <div class="auth-card">
           <h2 class="auth-card-title">${heading}</h2>
           <p class="auth-card-sub">${escapeHtml(subtext)}</p>
+
+          ${
+            configError
+              ? `<div class="alert-box alert-terracotta" style="margin-top:18px;">
+                  ${icon('alert', 17)}
+                  <span>${escapeHtml(configError)}</span>
+                </div>`
+              : ''
+          }
 
           ${
             authError
@@ -168,7 +173,7 @@ export function renderAuthPage(state) {
                   ? `
                 <div class="field">
                   <label for="auth-name">Full Name</label>
-                  <input class="input" id="auth-name" name="displayName" type="text" placeholder="e.g. Alex Tan" autocomplete="name" required />
+                  <input class="input" id="auth-name" name="displayName" type="text" placeholder="Your name" autocomplete="name" required />
                 </div>
                 <div class="field">
                   <label for="auth-currency">Primary Currency</label>
@@ -218,7 +223,7 @@ export function renderAuthPage(state) {
                   : ''
               }
 
-              <button type="submit" class="btn btn-primary btn-lg btn-block" ${authSubmitting ? 'disabled' : ''}>
+              <button type="submit" class="btn btn-primary btn-lg btn-block" ${authSubmitting || Boolean(configError) ? 'disabled' : ''}>
                 ${
                   authSubmitting
                     ? 'Please wait...'
@@ -230,20 +235,6 @@ export function renderAuthPage(state) {
                 }
               </button>
             </form>
-
-            <div class="auth-divider">or preview with sample SGD data</div>
-            <div class="auth-demo-box">
-              <div style="margin-bottom:10px;">
-                <div style="font-size:0.84rem;font-weight:700;">Local Sample Sandbox</div>
-                <div style="font-size:0.78rem;color:var(--ink-secondary);margin-top:2px;">
-                  Explore 6 months of sample Singapore data locally without touching your live Supabase database.
-                </div>
-              </div>
-              <button type="button" class="btn btn-secondary btn-block" data-action="enter-demo">
-                ${icon('compass', 16)}
-                <span>Open Demo Workspace (Local)</span>
-              </button>
-            </div>
 
             <div class="auth-footer-link">
               ${
@@ -269,21 +260,6 @@ export function bindAuthPageEvents(root) {
       store.notify();
     });
   });
-
-  const demoBtn = root.querySelector('[data-action="enter-demo"]');
-  if (demoBtn) {
-    demoBtn.addEventListener('click', async () => {
-      authError = '';
-      authSuccess = '';
-      try {
-        await authService.enterDemoAccount();
-        store.toast('Opened Local Demo Workspace (SGD sample data).');
-      } catch (err) {
-        authError = err.message;
-        store.notify();
-      }
-    });
-  }
 
   const resendBtn = root.querySelector('#btn-resend-confirm');
   if (resendBtn) {
@@ -330,6 +306,7 @@ export function bindAuthPageEvents(root) {
       store.notify();
       try {
         await authService.updateRecoveredPassword(newPassword);
+        store.setState({ passwordRecovery: false });
         store.toast('Password updated! You are now signed in.');
       } catch (err) {
         authError = err.message || 'Could not update password.';

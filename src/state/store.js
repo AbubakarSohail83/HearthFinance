@@ -35,6 +35,7 @@ class AppStore {
 
     this.state = {
       authReady: false,
+      configError: '',
       passwordRecovery: false,
       loadingWorkspace: false,
       workspaceError: '',
@@ -131,9 +132,19 @@ class AppStore {
 
   async initAuth() {
     await authService.subscribe(async (user, meta = {}) => {
+      if (meta.configError) {
+        this.setState({
+          authReady: true,
+          configError: meta.configError,
+          user: null,
+        });
+        return;
+      }
+
       if (meta.passwordRecovery) {
         this.setState({
           authReady: true,
+          configError: '',
           passwordRecovery: true,
           loadingWorkspace: false,
           user,
@@ -144,6 +155,7 @@ class AppStore {
       if (!user) {
         this.setState({
           authReady: true,
+          configError: '',
           passwordRecovery: false,
           loadingWorkspace: false,
           workspaceError: '',
@@ -159,10 +171,8 @@ class AppStore {
         return;
       }
 
-      // Skip reload if already loaded for the same user & mode
       if (
         this.state.user?.uid === user.uid &&
-        Boolean(this.state.user?.isDemo) === Boolean(user.isDemo) &&
         this.state.profile &&
         !this.state.workspaceError
       ) {
@@ -173,6 +183,7 @@ class AppStore {
       this.setState({
         user,
         authReady: true,
+        configError: '',
         passwordRecovery: false,
         loadingWorkspace: true,
         workspaceError: '',
@@ -216,7 +227,7 @@ class AppStore {
         groceries: workspace.groceries,
         allocations: workspace.allocations,
       });
-      this.toast('Workspace synced with Supabase.');
+      this.toast('Workspace synced.');
     } catch (err) {
       const msg = err.message || 'Could not load workspace.';
       this.setState({ loadingWorkspace: false, workspaceError: msg });
@@ -250,7 +261,7 @@ class AppStore {
     return updated;
   }
 
-  // Expenses actions
+  // Expenses
   async addExpense(payload) {
     const created = await dataService.createExpense(this.state.user, payload);
     const expenses = [created, ...this.state.expenses].sort((a, b) =>
@@ -275,7 +286,7 @@ class AppStore {
     this.toast('Expense removed.', 'info');
   }
 
-  // Categories actions
+  // Categories
   async addCategory(payload) {
     const created = await dataService.createCategory(this.state.user, payload);
     this.setState({ categories: [...this.state.categories, created] });
@@ -306,7 +317,7 @@ class AppStore {
     this.toast('Custom category deleted.', 'info');
   }
 
-  // Wishlist actions
+  // Wishlist
   async addWishlistItem(payload) {
     const created = await dataService.createWishlistItem(this.state.user, payload);
     this.setState({ wishlist: [created, ...this.state.wishlist] });
@@ -355,7 +366,7 @@ class AppStore {
     return updated;
   }
 
-  // Groceries actions
+  // Groceries
   async addGroceryItem(payload) {
     const created = await dataService.createGroceryItem(this.state.user, payload);
     this.setState({ groceries: [created, ...this.state.groceries] });
@@ -410,7 +421,7 @@ class AppStore {
     this.toast('Grocery trip logged straight into Food!');
   }
 
-  // Allocations actions
+  // Allocations
   async saveAllocation(snapshot) {
     const saved = await dataService.saveAllocationSnapshot(this.state.user, snapshot);
     this.setState({ allocations: [saved, ...this.state.allocations] });
@@ -422,22 +433,6 @@ class AppStore {
     await dataService.deleteAllocationSnapshot(this.state.user, id);
     this.setState({ allocations: this.state.allocations.filter((a) => a.id !== id) });
     this.toast('Saved allocation removed.', 'info');
-  }
-
-  async resetDemoWorkspace() {
-    if (!this.state.user?.uid) return;
-    const fresh = await dataService.resetDemoData(this.state.user);
-    if (fresh) {
-      this.setState({
-        profile: fresh.profile,
-        categories: fresh.categories,
-        expenses: fresh.expenses,
-        wishlist: fresh.wishlist,
-        groceries: fresh.groceries,
-        allocations: fresh.allocations,
-      });
-      this.toast('Demo workspace restored to default sample SGD data.');
-    }
   }
 }
 

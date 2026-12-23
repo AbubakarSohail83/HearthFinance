@@ -143,18 +143,6 @@
   color: var(--ink-secondary);
 }
 
-.mode-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--amber);
-  flex-shrink: 0;
-}
-
-.mode-dot.live {
-  background: var(--accent);
-}
-
 .user-card {
   display: flex;
   align-items: center;
@@ -408,30 +396,6 @@
   flex-direction: column;
   gap: 15px;
   margin-top: 24px;
-}
-
-.auth-divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 22px 0;
-  font-size: 0.78rem;
-  color: var(--ink-muted);
-}
-
-.auth-divider::before,
-.auth-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-
-.auth-demo-box {
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 16px;
 }
 
 .auth-footer-link {
