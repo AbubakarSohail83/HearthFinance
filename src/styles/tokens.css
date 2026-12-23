@@ -1,0 +1,116 @@
+/* =============================================================================
+   Hearth Design Tokens — Warm Editorial Fintech (Light & Dark Modes)
+   Strict No-Blue Accent Policy: Warm Stone, Charcoal, Forest Emerald,
+   Warm Ochre/Amber, and Terracotta Clay.
+   ============================================================================= */
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg-canvas: #f6f3ee;
+  --bg-surface: #ffffff;
+  --bg-subtle: #efeae2;
+  --bg-hover: #eae3d8;
+  --bg-elevated: #ffffff;
+  --bg-sidebar: #fbf9f6;
+  --bg-overlay: rgba(28, 26, 23, 0.44);
+
+  /* Ink / Typography */
+  --ink-primary: #1c1a17;
+  --ink-secondary: #575148;
+  --ink-muted: #847c71;
+  --ink-inverse: #faf8f4;
+
+  /* Borders */
+  --border: #e5dfd5;
+  --border-strong: #d5cdc0;
+  --border-focus: #1d6b52;
+
+  /* Brand & Semantic Accents (Zero Blue) */
+  --accent: #1d6b52;
+  --accent-hover: #155540;
+  --accent-soft: #e6f2ed;
+  --accent-ink: #14503c;
+
+  --amber: #c27d24;
+  --amber-soft: #fbf1e0;
+  --amber-ink: #8f5710;
+
+  --terracotta: #c25438;
+  --terracotta-hover: #a6432a;
+  --terracotta-soft: #fbeae5;
+  --terracotta-ink: #933922;
+
+  --olive: #5f774b;
+  --olive-soft: #edf2e8;
+
+  /* Shadows — warm espresso tint, never cold grey/blue */
+  --shadow-xs: 0 1px 2px rgba(28, 26, 23, 0.04);
+  --shadow-sm: 0 2px 6px -1px rgba(28, 26, 23, 0.05), 0 1px 2px rgba(28, 26, 23, 0.03);
+  --shadow-md: 0 10px 28px -10px rgba(28, 26, 23, 0.09), 0 2px 6px -2px rgba(28, 26, 23, 0.04);
+  --shadow-lg: 0 24px 48px -16px rgba(28, 26, 23, 0.18), 0 6px 14px -6px rgba(28, 26, 23, 0.08);
+
+  /* Typography */
+  --font-serif: 'Newsreader', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+
+  /* Layout */
+  --sidebar-width: 262px;
+  --mobile-nav-height: 68px;
+  --transition-fast: 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --transition-smooth: 240ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Warm Obsidian & Smoked Walnut — zero cool/blue slate */
+  --bg-canvas: #141311;
+  --bg-surface: #1d1b18;
+  --bg-subtle: #26231f;
+  --bg-hover: #302c26;
+  --bg-elevated: #23201c;
+  --bg-sidebar: #181614;
+  --bg-overlay: rgba(8, 7, 6, 0.68);
+
+  --ink-primary: #f3efe8;
+  --ink-secondary: #b4aba0;
+  --ink-muted: #847c71;
+  --ink-inverse: #141311;
+
+  --border: #2e2a25;
+  --border-strong: #3f3a33;
+  --border-focus: #3ea580;
+
+  --accent: #3ea580;
+  --accent-hover: #4db892;
+  --accent-soft: rgba(62, 165, 128, 0.15);
+  --accent-ink: #72cca9;
+
+  --amber: #e2a246;
+  --amber-soft: rgba(226, 162, 70, 0.15);
+  --amber-ink: #f0bc6f;
+
+  --terracotta: #e07256;
+  --terracotta-hover: #ea8368;
+  --terracotta-soft: rgba(224, 114, 86, 0.16);
+  --terracotta-ink: #f29b85;
+
+  --olive: #8aa770;
+  --olive-soft: rgba(138, 167, 112, 0.15);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-sm: 0 3px 10px -2px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 12px 32px -12px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 28px 56px -16px rgba(0, 0, 0, 0.65);
+}
